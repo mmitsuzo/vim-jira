@@ -584,3 +584,37 @@ def g:Test_unedited_fields_are_not_sent()
   endfor
   TeardownEditorTest(dir)
 enddef
+
+def g:Test_saveas_makes_a_normal_file()
+  if !h.HasShell()
+    return
+  endif
+  const dir = SetupEditorTest()
+  const file = tempname()
+  JiraEdit ABC-1
+  setline(1, 'My text')
+  h.Respond(MakeIssue('Title'))
+  execute 'silent saveas' fnameescape(file)
+  assert_equal('My text', readfile(file)[0])
+  assert_notmatch('^jira:', bufname())
+  assert_false(&modified)
+
+  # Later changes go to the file as well
+  setline(1, 'Newer')
+  assert_true(&modified)
+  silent write
+  h.RunTimers()
+  assert_equal('Newer', readfile(file)[0])
+  assert_false(&modified)
+  assert_equal(0, h.RequestCount(dir))
+
+  # The issue can be edited again
+  const saved = bufnr()
+  JiraEdit ABC-1
+  assert_equal('jira://edit/ABC-1', bufname())
+  assert_equal('Title', getline(1))
+  bwipe!
+  execute 'bwipe!' saved
+  delete(file)
+  TeardownEditorTest(dir)
+enddef

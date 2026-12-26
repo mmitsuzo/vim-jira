@@ -245,7 +245,8 @@ The following applies to edit and comment buffers:
   the editor is the last window.
 - If saving fails, the editor stays open with your text, also with |:wq|.
 - ":w {file}" writes the text to {file}. Nothing is sent to Jira and the
-  editor stays open.
+  editor stays open. After ":saveas {file}" the buffer is no longer an
+  editor: |:w| writes to {file}.
 - If the editor of an issue is already open, in any tab page, |:JiraEdit| and
   |:JiraComment| jump to it and leave its text alone.
 

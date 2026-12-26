@@ -571,7 +571,10 @@ def WriteFile(file: string)
     ErrorMsg('jira: ' .. matchstr(v:exception, 'E\d\+:.*'))
   endtry
   setlocal buftype=acwrite
-  &l:modified = modified
+  # After :saveas the buffer belongs to the file, which is written now.
+  if bufname() == EditorName(b:jira.kind, b:jira.key)
+    &l:modified = modified
+  endif
 enddef
 
 # Makes sure that the current tab has a window besides the editor, so that
