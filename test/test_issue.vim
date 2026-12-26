@@ -471,6 +471,183 @@ def g:Test_list_with_ancestors()
   h.TeardownFakeCurl(dir)
 enddef
 
+# --- folding ------------------------------------------------------------------
+
+def g:Test_fold_level()
+  const lines = issue.ListLines('x', {isLast: false, issues: [Node('A-1'),
+    Node('A-2', {key: 'A-1'}), Node('A-3', {key: 'A-2'}), Node('A-4', {key: 'A-1'}),
+    Node('A-5'), Node('A-6'), Node('A-7', {key: 'A-6'})]})
+  assert_equal(['0', '0', '0', '>1', '>2', '2', '1', '0', '>1', '1', '0', '0'],
+    lines->mapnew((i, l) => issue.FoldLevel(l, get(lines, i + 1, ''))))
+enddef
+
+# A-1 (A-2 (A-3), A-4), A-5 (A-6)
+const TREE = {isLast: true, issues: [Node('A-1'), Node('A-2', {key: 'A-1'}),
+  Node('A-3', {key: 'A-2'}), Node('A-4', {key: 'A-1'}), Node('A-5'),
+  Node('A-6', {key: 'A-5'})]}
+
+# Keys of the rows that are visible in the current window.
+def VisibleKeys(): list<string>
+  return range(4, line('$'))
+    ->filter((_, l) => foldclosed(l) == -1 || foldclosed(l) == l)
+    ->mapnew((_, l) => matchstr(getline(l), '\S\+'))
+enddef
+
+def g:Test_folding()
+  h.RequireShell()
+  const dir = h.SetupFakeCurl()
+  only!
+  enew!
+  h.Respond(TREE)
+  JiraIssues project = A
+  assert_equal(['A-1', 'A-2', 'A-3', 'A-4', 'A-5', 'A-6'], VisibleKeys())
+
+  # A closed fold shows the row of the parent and the number of hidden rows
+  normal! zM
+  assert_equal(['A-1', 'A-5'], VisibleKeys())
+  assert_equal(getline(4) .. '  [+3]', trim(foldtextresult(4), ' ', 2))
+  assert_equal(getline(8) .. '  [+1]', trim(foldtextresult(8), ' ', 2))
+  normal! zR
+  assert_equal(6, len(VisibleKeys()))
+  cursor(5, 1)
+  normal! za
+  assert_equal(['A-1', 'A-2', 'A-4', 'A-5', 'A-6'], VisibleKeys())
+
+  # <CR> in a closed fold opens the issue that is shown
+  normal! zM
+  cursor(6, 1)
+  h.Respond({key: 'A-1', fields: {summary: 'x'}})
+  execute "normal \<CR>"
+  assert_equal('jira://issue/A-1', bufname())
+  close
+
+  # A new search opens all folds
+  h.Respond(TREE)
+  JiraIssues project = A
+  assert_equal(6, len(VisibleKeys()))
+  only!
+  enew!
+  h.TeardownFakeCurl(dir)
+enddef
+
+def g:Test_folds_stay_closed()
+  h.RequireShell()
+  const dir = h.SetupFakeCurl()
+  only!
+  enew!
+  h.Respond(TREE)
+  JiraIssues project = A
+
+  # Close A-2, then A-1 around it. The rows move: remembered by key.
+  :5foldclose
+  :4foldclose
+  assert_equal(['A-1', 'A-5', 'A-6'], VisibleKeys())
+  h.Respond({isLast: true, issues: [Node('A-9')] + TREE.issues[4 :] + TREE.issues[: 3]})
+  normal r
+  assert_equal(['A-9', 'A-5', 'A-6', 'A-1'], VisibleKeys())
+  # The nested fold is still closed as well
+  :7foldopen
+  assert_equal(['A-9', 'A-5', 'A-6', 'A-1', 'A-2', 'A-4'], VisibleKeys())
+
+  # Sorting; zM closes all folds, but not those of issues that are new
+  normal! zM
+  h.Respond({isLast: true, issues: TREE.issues + [Node('A-7'), Node('A-8', {key: 'A-7'})]})
+  cursor(4, 1)
+  normal o
+  assert_match('ORDER BY key ASC$', getline(1))
+  assert_equal(['A-1', 'A-5', 'A-7', 'A-8'], VisibleKeys())
+
+  # An issue without children any more does not close its parent
+  normal! zR
+  :5foldclose
+  h.Respond({isLast: true, issues: TREE.issues[: 1] + TREE.issues[3 :]})
+  normal r
+  assert_equal(['A-1', 'A-2', 'A-4', 'A-5', 'A-6'], VisibleKeys())
+
+  # A comment, an edit and a status change reload the list; each window
+  # keeps its own folds
+  h.Respond(TREE)
+  normal r
+  :8foldclose
+  split
+  normal! zR
+  :5foldclose
+  const windows = [win_getid(), win_getid(winnr('#'))]
+  const expected = [['A-1', 'A-2', 'A-4', 'A-5', 'A-6'], ['A-1', 'A-2', 'A-3', 'A-4', 'A-5']]
+  def Check(what: string)
+    for i in [0, 1]
+      win_gotoid(windows[i])
+      assert_equal(expected[i], VisibleKeys(), what .. ' ' .. i)
+    endfor
+  enddef
+  Check('before')
+  JiraComment A-1
+  setline(1, 'Text')
+  silent write
+  h.RunTimers()
+  Check('comment')
+  h.Respond({key: 'A-1', fields: {summary: 'x'}})
+  JiraEdit A-1
+  setline(1, 'New')
+  h.Respond(TREE)
+  silent write!
+  h.RunTimers()
+  Check('edit')
+  h.Respond(extend({transitions: [{id: '1', name: 'Done'}]}, TREE))
+  silent JiraTransition A-1 Done
+  Check('status')
+
+  # After an error the list and its folds are unchanged
+  h.Respond({errorMessages: ['Down']}, 500)
+  silent normal r
+  Check('error')
+  only!
+  enew!
+  h.TeardownFakeCurl(dir)
+enddef
+
+def g:Test_fold_options_do_not_leak()
+  h.RequireShell()
+  const dir = h.SetupFakeCurl()
+  only!
+  enew!
+  def FoldOptions(): list<any>
+    return [&l:foldmethod, &l:foldexpr, &l:foldtext, &l:foldlevel, &l:foldminlines,
+      &l:foldenable, &l:fillchars]
+  enddef
+  const default = FoldOptions()
+  h.Respond(TREE)
+  JiraIssues project = A
+  const in_list = FoldOptions()
+  assert_notequal(default, in_list)
+  normal! zM
+  for cmd in ['edit other', 'enew', 'JiraIssue A-1', 'help']
+    h.Respond(cmd =~ 'Issue' ? {key: 'A-1', fields: {summary: 'x'}} : TREE)
+    execute 'silent' cmd
+    if cmd != 'help'
+      assert_equal(default, FoldOptions(), cmd)
+    else
+      assert_notequal(in_list[1], &l:foldexpr)
+      close
+    endif
+    # Back in the list
+    execute 'buffer' bufnr('^jira://issues$')
+    assert_equal('jira://issues', bufname())
+    assert_equal(in_list[: 2] + in_list[4 :], FoldOptions()[: 2] + FoldOptions()[4 :], cmd)
+  endfor
+
+  # The list in a window that has not shown it yet
+  new
+  assert_equal(default, FoldOptions())
+  execute 'buffer' bufnr('^jira://issues$')
+  assert_equal('expr', &l:foldmethod)
+  enew
+  assert_equal(default, FoldOptions())
+  only!
+  enew!
+  h.TeardownFakeCurl(dir)
+enddef
+
 # --- buffers, against the fake curl ----------------------------------------
 
 def g:Test_issues_and_detail_buffers()

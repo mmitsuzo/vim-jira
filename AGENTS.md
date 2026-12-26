@@ -112,6 +112,11 @@ being asked.
   `bufwinid(name)` also match a part of a name (ABC-1 in ABC-12).
 - Searches use `POST /rest/api/3/search/jql` and follow `nextPageToken`
   (100 per page) up to `g:jira_max_results` (default 1000, 0 = no limit).
+- The tree is folded with `foldexpr` (`FoldLevel()`, based on the
+  indentation). The fold options are window-local: set them only with
+  `setlocal` / `&l:` in `SetFoldOptions()`. Do not set 'fillchars' there: Vim
+  9.0.0000 changes it for other windows too. A reload fills the buffer again,
+  so `ShowList()` remembers the closed folds of each window by issue key.
 - Ancestors are fetched with `POST /rest/api/3/issue/bulkfetch`, at most 100
   keys per request. It leaves out unknown and hidden issues, returns them in
   id order, and returns a moved issue with its new key.

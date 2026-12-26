@@ -213,6 +213,18 @@ as assignee, and the levels above it are not known. If the parents cannot be
 loaded because of an error, such as a timeout, the list is shown with a
 warning that the hierarchy may be incomplete. Press "r" to try again.
 
+Folding the list						*jira-folding*
+
+An issue and everything below it is a fold, so Vim's standard commands work
+in the list, e.g. |za| to open or close the issue under the cursor, |zM| to
+close all and |zR| to open all. A closed fold shows the row of its first
+issue and the number of hidden issues: >
+
+	ABC-3       Epic      In Progress  Bob       New login  [+2]
+<
+<CR>, e, c and s act on the issue shown. |:JiraIssues| starts with all folds
+open. Folds that you closed stay closed when the list is reloaded or sorted.
+
 Sorting the list						*jira-sort*
 
 Press "o" in the list to sort it by the column under the cursor (on any

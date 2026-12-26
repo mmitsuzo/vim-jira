@@ -95,7 +95,8 @@ ABC-7       Task      To Do        -         Write release notes
 ```
 
 All levels above an issue are shown, even if they do not match the search; see
-`:help jira-hierarchy`. All
+`:help jira-hierarchy`. Vim's fold commands work in the tree: `za` opens or
+closes an issue, `zM` closes and `zR` opens all. All
 matching issues are loaded page by page (up to `g:jira_max_results`, default
 1000; `0` = no limit). Press `<CR>` on an issue to open its details (fields,
 parent, children, description, comments) in a split. Press `o` to sort by the column under the

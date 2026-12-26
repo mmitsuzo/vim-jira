@@ -249,6 +249,29 @@ export def ListLines(jql: string, result: dict<any>): list<string>
   return lines
 enddef
 
+# Key of the issue on a line of the list, or ''.
+def KeyOf(line: string): string
+  return matchstr(line, '^\s*\zs\a[A-Za-z0-9_]*-\d\+\ze\s')
+enddef
+
+# 'foldexpr' of the list: an issue with children starts a fold. next is the
+# line below line.
+export def FoldLevel(line: string, next: string): string
+  if empty(KeyOf(line))
+    return '0'
+  endif
+  const depth = len(matchstr(line, '^ *')) / 2
+  const has_children = !empty(KeyOf(next)) && len(matchstr(next, '^ *')) / 2 > depth
+  return has_children ? '>' .. (depth + 1) : string(depth)
+enddef
+
+# 'foldtext' of the list: the row of the parent and the number of hidden rows.
+# The spaces keep Vim from filling the line with dashes.
+export def FoldText(): string
+  return getline(v:foldstart) .. '  [+' .. (v:foldend - v:foldstart) .. ']'
+    .. repeat(' ', winwidth(0))
+enddef
+
 # JQL field of the list column at display column vcol of the header line
 # (KEY, STATUS, ...), or '' if there is none.
 export def ColumnAt(header: string, vcol: number): string
@@ -370,13 +393,63 @@ def Show(opencmd: string, name: string, lines: list<string>, state: dict<any>)
     if state.kind == 'list'
       nnoremap <buffer> <nowait> <silent> o <ScriptCmd>Sort()<CR>
       setlocal filetype=jiraissues
+      autocmd! BufEnter,BufWinEnter <buffer> SetFoldOptions()
     else
       setlocal filetype=markdown
     endif
   endif
 enddef
 
-def ShowList(opencmd: string, jql: string): bool
+const FOLDEXPR = 'jira#issue#FoldLevel(getline(v:lnum), getline(v:lnum + 1))'
+
+# Makes the tree foldable in the current window. The options are local to the
+# list in this window; Vim restores them when the list is shown again.
+def SetFoldOptions()
+  if &l:foldexpr == FOLDEXPR
+    return
+  endif
+  &l:foldexpr = FOLDEXPR
+  &l:foldtext = 'jira#issue#FoldText()'
+  setlocal foldmethod=expr foldlevel=99 foldminlines=1 foldenable
+enddef
+
+# Calls F in every window that shows the list, which is the current buffer.
+def InListWindows(F: func(number))
+  const current = win_getid()
+  for w in win_findbuf(bufnr())
+    noautocmd call win_gotoid(w)
+    F(w)
+  endfor
+  noautocmd call win_gotoid(current)
+enddef
+
+# Keys of the closed folds in the current window, also of nested ones. Opens
+# them, because the folds inside a closed fold cannot be seen.
+def TakeClosedFolds(): list<string>
+  var closed: list<string> = []
+  for lnum in range(1, line('$'))
+    if foldclosed(lnum) == lnum
+      add(closed, KeyOf(getline(lnum)))
+      execute ':' .. lnum .. 'foldopen'
+    endif
+  endfor
+  return closed
+enddef
+
+# Opens all folds in the current window except those of the issues in closed.
+def SetClosedFolds(closed: list<string>)
+  setlocal foldlevel=99
+  # From the bottom, so that nested folds are closed first.
+  for lnum in range(line('$'), 1, -1)
+    if index(closed, KeyOf(getline(lnum))) >= 0
+        && FoldLevel(getline(lnum), getline(lnum + 1)) =~ '^>'
+      execute ':' .. lnum .. 'foldclose'
+    endif
+  endfor
+enddef
+
+# keep_folds: the current buffer is the list; closed folds stay closed.
+def ShowList(opencmd: string, jql: string, keep_folds: bool = false): bool
   echo 'jira: searching...'
   var error = ''
   try
@@ -384,7 +457,16 @@ def ShowList(opencmd: string, jql: string): bool
     const loaded = LoadAncestors(result.issues)
     result.ancestors = loaded.ancestors
     error = loaded.error
-    Show(opencmd, LIST_BUFFER, ListLines(jql, result), {kind: 'list', jql: jql})
+    const lines = ListLines(jql, result)
+    var closed: dict<list<string>> = {}  # by window
+    if keep_folds
+      InListWindows((w) => {
+        closed[w] = TakeClosedFolds()
+      })
+    endif
+    Show(opencmd, LIST_BUFFER, lines, {kind: 'list', jql: jql})
+    SetFoldOptions()
+    InListWindows((w) => SetClosedFolds(get(closed, w, [])))
   catch /^jira:/
     ErrorMsg(v:exception)
     return false
@@ -423,8 +505,9 @@ def DetailWindow(): number
   return 0
 enddef
 
+# In a closed fold it is the issue whose row is shown.
 def KeyUnderCursor(): string
-  return matchstr(getline('.'), '^\s*\zs\a[A-Za-z0-9_]*-\d\+\ze\s')
+  return KeyOf(getline(foldclosed('.') > 0 ? foldclosed('.') : line('.')))
 enddef
 
 # Key of the parent or child issue on the cursor line of a detail buffer.
@@ -461,7 +544,7 @@ def Refresh()
   const state = get(b:, 'jira', {})
   const pos = getcurpos()
   if get(state, 'kind', '') == 'list'
-    ShowList('edit', state.jql)
+    ShowList('edit', state.jql, true)
   elseif get(state, 'kind', '') == 'issue'
     ShowIssue('edit', state.key)
   endif
@@ -475,7 +558,7 @@ def Sort()
     return
   endif
   const pos = getcurpos()
-  ShowList('edit', SortJql(b:jira.jql, field))
+  ShowList('edit', SortJql(b:jira.jql, field), true)
   setpos('.', pos)
 enddef
 
