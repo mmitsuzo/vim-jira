@@ -20,9 +20,9 @@ enddef
 const SEARCH_RESULT = {
   isLast: true,
   issues: [
-    {key: 'ABC-1', fields: {summary: 'First issue',
+    {key: 'ABC-1', fields: {summary: 'First issue', issuetype: {name: 'Story'},
       status: {name: 'To Do'}, assignee: {displayName: 'Alice'}}},
-    {key: 'ABC-12', fields: {summary: '日本語の課題',
+    {key: 'ABC-12', fields: {summary: '日本語の課題', issuetype: {name: 'Bug'},
       status: {name: '進行中'}, assignee: v:null}},
   ],
 }
@@ -112,18 +112,53 @@ def g:Test_list_lines()
   assert_equal([
     'JQL: project = ABC',
     '',
-    'KEY     STATUS  ASSIGNEE  SUMMARY',
-    'ABC-1   To Do   Alice     First issue',
-    'ABC-12  進行中  -         日本語の課題',
+    'KEY     TYPE   STATUS  ASSIGNEE  SUMMARY',
+    'ABC-1   Story  To Do   Alice     First issue',
+    'ABC-12  Bug    進行中  -         日本語の課題',
   ], lines)
 enddef
 
+def Node(key: string, parent: any = v:null): dict<any>
+  return {key: key, fields: {summary: 'S' .. key, issuetype: {name: 'Task'},
+    status: {name: 'Open'}, assignee: v:null, parent: parent}}
+enddef
+
+def TreeKeys(issues: list<any>): list<string>
+  return issue.Tree(issues)->mapnew((_, n) => repeat('  ', n.depth) .. n.issue.key)
+enddef
+
+def g:Test_tree()
+  assert_equal([], TreeKeys([]))
+  # Children may come before their parent; siblings keep their order
+  assert_equal(['A-9', 'A-1', '  A-5', '    A-7', '  A-2', 'A-3'], TreeKeys([
+    Node('A-7', {key: 'A-5'}), Node('A-9'), Node('A-5', {key: 'A-1'}),
+    Node('A-1'), Node('A-2', {key: 'A-1'}), Node('A-3')]))
+  # A parent that was not found is added once, before its first child
+  assert_equal(['A-4', 'A-1', '  A-2', '  A-3', 'A-5'], TreeKeys([
+    Node('A-4'), Node('A-2', {key: 'A-1'}), Node('A-5'), Node('A-3', {key: 'A-1'})]))
+  # An issue returned twice does not repeat its children
+  assert_equal(['A-1', '  A-2', 'A-1'], TreeKeys([
+    Node('A-1'), Node('A-2', {key: 'A-1'}), Node('A-1')]))
+enddef
+
+def g:Test_list_lines_hierarchy()
+  const epic = {key: 'A-1', fields: {summary: 'Big', issuetype: {name: 'Epic'},
+    status: {name: 'Doing'}}}
+  assert_equal([
+    'KEY      TYPE  STATUS  ASSIGNEE  SUMMARY',
+    'A-1      Epic  Doing   ?         Big',
+    '  A-2    Task  Open    -         SA-2',
+    '    A-3  Task  Open    -         SA-3',
+  ], issue.ListLines('x', {issues: [Node('A-3', {key: 'A-2'}), Node('A-2', epic)]})[2 :])
+enddef
+
 def g:Test_column_at()
-  const header = 'KEY     STATUS  ASSIGNEE  SUMMARY'
+  const header = 'KEY     TYPE   STATUS  ASSIGNEE  SUMMARY'
   assert_equal('key', issue.ColumnAt(header, 1))
   assert_equal('key', issue.ColumnAt(header, 8))
-  assert_equal('status', issue.ColumnAt(header, 9))
-  assert_equal('assignee', issue.ColumnAt(header, 17))
+  assert_equal('type', issue.ColumnAt(header, 9))
+  assert_equal('status', issue.ColumnAt(header, 16))
+  assert_equal('assignee', issue.ColumnAt(header, 24))
   assert_equal('summary', issue.ColumnAt(header, 99))
   assert_equal('', issue.ColumnAt('(no issues)', 1))
 enddef
@@ -165,6 +200,7 @@ def g:Test_detail_lines()
     '- Created:  2026-11-01 10:20',
     '- Updated:  2026-11-02 08:00',
     '- Labels:   ui, urgent',
+    '- Parent:   -',
     '- URL:      https://x.atlassian.net/browse/ABC-1',
     '',
     '## Description',
@@ -177,6 +213,76 @@ def g:Test_detail_lines()
     '',
     'Looks good',
   ], lines)
+enddef
+
+def g:Test_detail_lines_parent_and_children()
+  const parent = {key: 'A-1', fields: {summary: 'Big'}}
+  const child = {key: 'A-10', fields: {summary: 'Child', issuetype: {name: 'Sub-task'},
+    status: {name: 'Done'}, assignee: {displayName: 'Alice'}}}
+  var lines = issue.DetailLines(Node('A-2', parent), {issues: [Node('A-3'), child], isLast: true})
+  assert_true(index(lines, '- Parent:   A-1 Big') >= 0)
+  const start = index(lines, '## Children (2)')
+  assert_equal([
+    '## Children (2)',
+    '',
+    '- A-3   Task      Open  -      SA-3',
+    '- A-10  Sub-task  Done  Alice  Child',
+    '',
+    '## Description',
+  ], lines[start : start + 5])
+  # No section without children; a note when not all were loaded
+  assert_equal(-1, match(issue.DetailLines(Node('A-2'), {issues: []}), '^## Children'))
+  lines = issue.DetailLines(Node('A-2'), {issues: [child], isLast: false})
+  assert_true(match(lines, '^-- more issues exist') >= 0)
+enddef
+
+def g:Test_detail_jump()
+  if !h.HasShell()
+    return
+  endif
+  const dir = h.SetupFakeCurl()
+  only!
+  enew!
+
+  var story = Node('A-2', {key: 'A-1', fields: {summary: 'Big'}})
+  story.fields.description = Doc(P(T('- A-9 in the text')))
+  h.RespondSequence([story, {isLast: true, issues: [Node('A-3', {key: 'A-2'})]}])
+  JiraIssue A-2
+  assert_equal(2, h.RequestCount(dir))
+  assert_match('issue/A-2?fields=.*,parent,', join(h.LastConfig(dir, 1)))
+  assert_match('parent = A-2 ORDER BY key', join(h.LastConfig(dir, 2)))
+
+  # <CR> elsewhere does nothing, also on a key in the description
+  h.RespondSequence([])
+  for pat in ['^# A-2', '^- Status:', '^## Children', '^- A-9 in the text']
+    assert_true(search(pat, 'w') > 0, pat)
+    execute "normal \<CR>"
+    assert_equal('jira://issue/A-2', bufname())
+  endfor
+  assert_equal(0, h.RequestCount(dir))
+
+  # Jump to the child in the same window, and back with CTRL-O
+  search('^- A-3 ', 'w')
+  h.RespondSequence([Node('A-3', {key: 'A-2'}), {isLast: true, issues: []}])
+  execute "normal \<CR>"
+  assert_equal('jira://issue/A-3', bufname())
+  assert_equal('# A-3: SA-3', getline(1))
+  assert_equal(1, winnr('$'))
+  execute "normal! \<C-O>"
+  assert_equal('jira://issue/A-2', bufname())
+  assert_match('^- A-3 ', getline('.'))
+  assert_equal('markdown', &filetype)
+
+  # Jump to the parent
+  search('^- Parent:', 'w')
+  h.RespondSequence([Node('A-1'), {isLast: true, issues: [story]}])
+  execute "normal \<CR>"
+  assert_equal('jira://issue/A-1', bufname())
+  assert_equal('# A-1: SA-1', getline(1))
+
+  only!
+  enew!
+  h.TeardownFakeCurl(dir)
 enddef
 
 def g:Test_detail_lines_missing_fields()
@@ -258,8 +364,8 @@ def g:Test_issues_and_detail_buffers()
   assert_equal('jiraissues', &filetype)
   assert_false(&modifiable)
   assert_equal('JQL: ' .. issue.DefaultJql(), getline(1))
-  assert_equal('KEY     STATUS  ASSIGNEE  SUMMARY', getline(3))
-  assert_equal('ABC-1   To Do   Alice     First issue', getline(4))
+  assert_equal('KEY     TYPE   STATUS  ASSIGNEE  SUMMARY', getline(3))
+  assert_equal('ABC-1   Story  To Do   Alice     First issue', getline(4))
   var cfg = h.LastConfig(dir)
   assert_true(index(cfg, 'request = "POST"') >= 0)
   assert_true(index(cfg, 'url = "https://x.atlassian.net/rest/api/3/search/jql"') >= 0)
@@ -267,12 +373,12 @@ def g:Test_issues_and_detail_buffers()
 
   # o sorts by the column under the cursor; again reverses the order
   const jql = getline(1)
-  cursor(4, 9)
+  cursor(4, 16)
   normal o
   assert_equal('JQL: assignee = currentUser() AND resolution = Unresolved'
     .. ' ORDER BY status ASC', getline(1))
   assert_match('data-binary = .*ORDER BY status ASC', join(h.LastConfig(dir), "\n"))
-  assert_equal([4, 9], [line('.'), col('.')])
+  assert_equal([4, 16], [line('.'), col('.')])
   normal o
   assert_match('ORDER BY status DESC$', getline(1))
   # r keeps the sort order
@@ -297,7 +403,7 @@ def g:Test_issues_and_detail_buffers()
   assert_equal('jira://issue/ABC-1', bufname())
   assert_equal('markdown', &filetype)
   assert_equal('# ABC-1: First issue', getline(1))
-  cfg = h.LastConfig(dir)
+  cfg = h.LastConfig(dir, 1)
   assert_match('url = "https://x.atlassian.net/rest/api/3/issue/ABC-1?fields=summary,',
     join(cfg, "\n"))
 
@@ -317,6 +423,17 @@ def g:Test_issues_and_detail_buffers()
   normal q
   assert_equal(1, winnr('$'))
   assert_equal('jira://issues', bufname())
+
+  # <CR> also works on an indented child issue
+  h.Respond({isLast: true, issues: [Node('ABC-2', {key: 'ABC-1'})]})
+  JiraIssues
+  :5
+  assert_match('^  ABC-2 ', getline('.'))
+  assert_equal('jiraIssuesKey', synIDattr(synID(5, 3, 1), 'name'))
+  h.Respond({key: 'ABC-2', fields: {summary: 'Child'}})
+  execute "normal \<CR>"
+  assert_equal('# ABC-2: Child', getline(1))
+  normal q
 
   # :JiraIssues with custom JQL, :JiraIssue with a key
   h.Respond({issues: [], isLast: true})

@@ -147,11 +147,14 @@ Security notes:
 
 	JQL: assignee = currentUser() AND resolution = Unresolved ORDER BY ...
 
-	KEY     STATUS       ASSIGNEE  SUMMARY
-	ABC-12  In Progress  Alice     Fix the login page
-	ABC-7   To Do        -         Write release notes
+	KEY         TYPE      STATUS       ASSIGNEE  SUMMARY
+	ABC-3       Epic      In Progress  ?         New login
+	  ABC-12    Story     In Progress  Alice     Fix the login page
+	    ABC-15  Sub-task  To Do        Alice     Add tests
+	ABC-7       Task      To Do        -         Write release notes
 <
-Columns are key, status, assignee ("-" if unassigned) and summary.
+Columns are key, type, status, assignee ("-" if unassigned) and summary.
+Child issues are indented below their parent, see |jira-hierarchy|.
 Press <CR> on an issue to open its details in a split window below. The
 same window is reused when you open another issue, so you can browse the
 list with the details next to it.
@@ -164,17 +167,28 @@ Markdown (filetype "markdown"): >
 	- Type:     Bug
 	- Status:   In Progress
 	...
+	- Parent:   ABC-3 New login
 	- URL:      https://example.atlassian.net/browse/ABC-12
+
+	## Children (1)
+
+	- ABC-15  Sub-task  To Do  Alice  Add tests
 
 	## Description
 	...
 	## Comments (2)
 <
+							*jira-jump*
+Press <CR> on the "Parent:" line or on a line below "Children" to jump to
+that issue in the same window. |CTRL-O| goes back. "Children" is left out if
+the issue has none; at most |g:jira_max_results| are shown.
+
 Both buffers are read-only scratch buffers named "jira://issues" and
 "jira://issue/{key}". They are not listed in |:ls|.
 
 Mappings in both buffers:				*jira-mappings*
-	<CR>	(list only) open the issue under the cursor
+	<CR>	open the issue under the cursor (in the detail buffer: the
+		parent or child issue, see |jira-jump|)
 	o	(list only) sort by the column under the cursor	|jira-sort|
 	e	edit summary and description	|:JiraEdit|
 	c	add a comment			|:JiraComment|
@@ -183,6 +197,19 @@ Mappings in both buffers:				*jira-mappings*
 	q	close the window
 In the list, e, c and s act on the issue under the cursor.
 
+Hierarchy						*jira-hierarchy*
+
+The list is a tree: each issue is shown below its parent (e.g. epic, story,
+sub-task), indented by two spaces per level. Issues with the same parent
+keep the order of the search result.
+
+If the parent of an issue is not in the search result, it is shown anyway,
+so that you can see where the issue belongs. Such a parent has "?" as
+assignee, because Jira does not return it with the child. Only the direct
+parent is added; include the higher levels in the JQL to see them, e.g.: >
+
+	:JiraIssues project = ABC AND resolution = Unresolved
+<
 Sorting the list						*jira-sort*
 
 Press "o" in the list to sort it by the column under the cursor (on any
@@ -191,7 +218,8 @@ in the same column to reverse the order. Sorting is done by Jira: the
 ORDER BY of the JQL is replaced with "ORDER BY {column} ASC" (or DESC) and
 the search is run again, so the new JQL is shown on the first line and the
 order is correct even when not all issues are loaded. As in the Jira web
-page, keys are sorted by number and statuses in Jira's status order.
+page, keys are sorted by number and statuses in Jira's status order. Child
+issues stay below their parent and are sorted among themselves.
 
 To sort by other fields, give the ORDER BY yourself: >
 
@@ -317,7 +345,8 @@ g:jira_default_jql					*g:jira_default_jql*
 	'assignee = currentUser() AND resolution = Unresolved ORDER BY updated DESC'
 <
 g:jira_max_results					*g:jira_max_results*
-	Maximum number of issues shown by |:JiraIssues|. Jira Cloud returns
+	Maximum number of issues shown by |:JiraIssues|, and of children
+	shown by |:JiraIssue|. Jira Cloud returns
 	at most 100 issues per request, so the plugin requests further pages
 	(following "nextPageToken") until all issues are loaded or this limit
 	is reached. 0 means no limit (large searches may take a while).

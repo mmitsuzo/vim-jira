@@ -110,12 +110,12 @@ def g:Test_edit_issue()
   assert_equal(0, h.RequestCount(dir))
 
   # Summary only: description is not sent, so its formatting is kept.
-  # Requests: conflict check, PUT, refresh.
+  # Requests: conflict check, PUT, refresh (issue and children).
   const desc = {type: 'doc', version: 1, content: [P('Old text')]}
   setline(1, 'New title')
   h.RespondSequence([MakeIssue('Old title', desc), '', MakeIssue('New title', desc)])
   silent write
-  assert_equal(3, h.RequestCount(dir))
+  assert_equal(4, h.RequestCount(dir))
   const check = join(h.LastConfig(dir, 1), "\n")
   assert_match('request = "GET"', check)
   assert_match('issue/ABC-1?fields=summary"', check)
@@ -202,7 +202,7 @@ def g:Test_edit_conflict()
   setline(1, 'New')
   h.RespondSequence([MakeIssue('Title', bold), '', MakeIssue('New', bold)])
   silent write
-  assert_equal(3, h.RequestCount(dir))
+  assert_equal(4, h.RequestCount(dir))
   assert_notmatch('description', join(h.LastConfig(dir, 2)))
   assert_equal('jira://issue/ABC-1', bufname())
 
@@ -216,7 +216,7 @@ def g:Test_edit_conflict()
   assert_true(&modified)
   h.RespondSequence(['', MakeIssue('Mine', desc)])
   silent write!
-  assert_equal(2, h.RequestCount(dir))
+  assert_equal(3, h.RequestCount(dir))
   const put = join(h.LastConfig(dir, 1), "\n")
   assert_match('request = "PUT"', put)
   assert_match('Mine', put)
@@ -282,7 +282,7 @@ def g:Test_transition()
   # By target status name, case-insensitive (the menu needs a terminal)
   h.RespondSequence([transitions, '', MakeIssue('x')])
   silent JiraTransition in progress
-  assert_equal(3, h.RequestCount(dir))
+  assert_equal(4, h.RequestCount(dir))
   assert_match('url = ".*/rest/api/3/issue/ABC-1/transitions"', join(h.LastConfig(dir, 1)))
   const post = join(h.LastConfig(dir, 2), "\n")
   assert_match('request = "POST"', post)
