@@ -96,6 +96,8 @@ being asked.
   sent twice if the editor could not be closed. Do not lock the buffer.
 - Editors use the default `bufhidden`, so `:hide` keeps the text and `:q`
   still warns about it. `GotoEditor()` shows a hidden editor again.
+- With 'autowrite' or 'autowriteall' the user is asked before sending
+  (`AskBeforeSending()`). In `-es` mode `confirm()` returns the default, "No".
 - `BufWriteCmd` also runs for `:w file` and `:saveas file`; only a write to
   the editor's own name (`EditorName()`) may be sent to Jira.
 - Find editors by exact name (`GotoEditor()`): `bufnr(name)` and

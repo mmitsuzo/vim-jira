@@ -793,3 +793,44 @@ def g:Test_unchanged_editor_in_last_window()
   bwipe!
   TeardownEditorTest(dir)
 enddef
+
+def g:Test_ask_before_sending()
+  assert_false(issue.AskBeforeSending(false))
+  for option in ['autowrite', 'autowriteall']
+    execute 'set' option
+    assert_true(issue.AskBeforeSending(false), option)
+    assert_false(issue.AskBeforeSending(true), option)
+    execute 'set no' .. option
+  endfor
+enddef
+
+# In -es mode confirm() returns its default, "No".
+def g:Test_autowrite_declined()
+  if !h.HasShell()
+    return
+  endif
+  const dir = SetupEditorTest()
+  for editor in ['JiraEdit', 'JiraComment']
+    execute editor 'ABC-1'
+    setline(1, 'Half written')
+    h.Respond(MakeIssue('Title'))
+    # An earlier "!" must not count for the automatic write
+    execute 'silent write!' fnameescape(tempname())
+    set autowrite
+    for cmd in ['!true', 'write', 'wq']
+      execute 'silent' cmd
+      h.RunTimers()
+      const what = editor .. ' ' .. cmd
+      assert_equal(0, h.RequestCount(dir), what)
+      assert_match('^jira://\(edit\|comment\)', bufname(), what)
+      assert_equal('Half written', getline(1), what)
+      assert_true(&modified, what)
+    endfor
+    # :w! does not ask
+    silent write!
+    h.RunTimers()
+    assert_true(h.RequestCount(dir) > 0, editor)
+    set noautowrite
+  endfor
+  TeardownEditorTest(dir)
+enddef

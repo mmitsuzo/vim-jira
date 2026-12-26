@@ -247,6 +247,10 @@ The following applies to edit and comment buffers:
   editor is the last window.
 - After |:hide| your text is kept; |:JiraEdit| or |:JiraComment| for the same
   issue shows it again.
+- If 'autowrite' or 'autowriteall' is set, Vim also writes buffers by itself,
+  e.g. for |:make|. You are then asked before anything is sent to Jira; "No"
+  keeps the editor open. |:w!| does not ask (nor check for conflicts, see
+  |jira-edit-conflict|).
 - If saving fails, the editor stays open with your text, also with |:wq|.
 - ":w {file}" writes the text to {file}. Nothing is sent to Jira and the
   editor stays open. After ":saveas {file}" the buffer is no longer an

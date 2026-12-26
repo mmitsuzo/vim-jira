@@ -635,6 +635,19 @@ def FinishEditor(buf: number, state: dict<any>)
   echomsg 'jira: ' .. state.key .. (state.kind == 'edit' ? ' updated' : ': comment added')
 enddef
 
+# Whether to ask before sending: with these options Vim also writes buffers
+# without being told to, e.g. for :make or :next. force: ":w!" was used.
+export def AskBeforeSending(force: bool): bool
+  return !force && (&autowrite || &autowriteall)
+enddef
+
+def ConfirmSending(key: string, force: bool)
+  if AskBeforeSending(force)
+      && confirm('Send your text for ' .. key .. ' to Jira?', "&Yes\n&No", 2) != 1
+    throw 'jira: not sent, your text is kept'
+  endif
+enddef
+
 # BufWriteCmd of the editors.
 def SaveEditor()
   const state = b:jira
@@ -649,7 +662,7 @@ def SaveEditor()
     setlocal nomodified
     return  # never send the same text twice
   endif
-  const force = v:cmdbang
+  const force = v:cmdbang == 1
   try
     if state.kind == 'edit'
       const edited = ParseEditLines(lines)
@@ -670,6 +683,7 @@ def SaveEditor()
         echo 'jira: no changes'
         return
       endif
+      ConfirmSending(state.key, force)
       if !force
         CheckConflicts(state, fields)
       endif
@@ -679,6 +693,7 @@ def SaveEditor()
       if body == null
         throw 'jira: empty comment, not posted'
       endif
+      ConfirmSending(state.key, force)
       jira.Api('POST', '/rest/api/3/issue/' .. state.key .. '/comment',
         json_encode({body: body}))
     endif
