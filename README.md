@@ -83,7 +83,19 @@ forgets it. URL and email can also be set with `g:jira_url` / `g:jira_user`.
 :JiraIssue ABC-12                    " details of one issue
 ```
 
-The list shows key, status, assignee and summary under a column header. All
+The list shows key, type, status, assignee and summary as a tree, with child
+issues indented below their parent (epic, story, sub-task, ...):
+
+```
+KEY         TYPE      STATUS       ASSIGNEE  SUMMARY
+ABC-3       Epic      In Progress  ?         New login
+  ABC-12    Story     In Progress  Alice     Fix the login page
+    ABC-15  Sub-task  To Do        Alice     Add tests
+ABC-7       Task      To Do        -         Write release notes
+```
+
+A direct parent that does not match the search is shown too, with `?` as
+assignee; see `:help jira-hierarchy`. All
 matching issues are loaded page by page (up to `g:jira_max_results`, default
 1000; `0` = no limit). Press `<CR>` on an issue to open its details (fields,
 description, comments) in a split. Press `o` to sort by the column under the

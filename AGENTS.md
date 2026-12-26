@@ -75,6 +75,10 @@ being asked.
 - The list has a column header on line 3. `o` sorts by the column under
   the cursor by rewriting the JQL `ORDER BY` (`SortJql()`) and searching
   again; sorting is never done locally, so it stays correct with paging.
+- The list is a tree built by `Tree()` from the `parent` field of the search
+  result, without extra requests. Siblings keep Jira's order. A parent
+  missing from the result is added from the short form in that field, which
+  has no assignee (shown as `?`) and no parent of its own.
 - The code says "issue" (as the REST API and JQL do), not "work item", the
   newer name in the Jira web UI. Do not rename unless the owner asks.
 - Edit and comment buffers use `buftype=acwrite` with a `BufWriteCmd` that

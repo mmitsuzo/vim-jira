@@ -5,9 +5,9 @@ import autoload 'jira.vim'
 import autoload 'jira/adf.vim'
 
 const LIST_BUFFER = 'jira://issues'
-const LIST_FIELDS = ['summary', 'status', 'assignee']
+const LIST_FIELDS = ['summary', 'status', 'assignee', 'issuetype', 'parent']
 # Column headers of the list; lowercased they are the JQL fields to sort by.
-const LIST_COLUMNS = ['KEY', 'STATUS', 'ASSIGNEE', 'SUMMARY']
+const LIST_COLUMNS = ['KEY', 'TYPE', 'STATUS', 'ASSIGNEE', 'SUMMARY']
 const MORE_NOTE = '-- more issues exist: narrow the JQL or raise g:jira_max_results --'
 const DETAIL_FIELDS = ['summary', 'status', 'issuetype', 'priority', 'assignee',
   'reporter', 'created', 'updated', 'labels', 'description', 'comment']
@@ -108,15 +108,52 @@ def Pad(s: string, width: number): string
   return s .. repeat(' ', width - strdisplaywidth(s))
 enddef
 
+# Orders issues as a tree, children below their parent, as a list of
+# {depth, issue}. Siblings keep the order of issues. A parent that is not in
+# issues is added in front of its first child, using the short form (key,
+# summary, status, type) that Jira returns in the parent field.
+export def Tree(issues: list<any>): list<dict<any>>
+  var known: dict<bool> = {}
+  for issue in issues
+    known[issue.key] = true
+  endfor
+
+  var children: dict<list<any>> = {'': []}  # parent key ('' = none) -> issues
+  for issue in issues
+    const parent = get(get(issue, 'fields', {}), 'parent', null)
+    const key = type(parent) == v:t_dict ? Str(get(parent, 'key', '')) : ''
+    if !empty(key) && !has_key(known, key)
+      known[key] = true
+      add(children[''], parent)
+    endif
+    if !has_key(children, key)
+      children[key] = []
+    endif
+    add(children[key], issue)
+  endfor
+
+  var rows: list<dict<any>> = []
+  def Walk(key: string, depth: number)
+    # remove(): an issue returned twice must not repeat its children.
+    for issue in has_key(children, key) ? remove(children, key) : []
+      add(rows, {depth: depth, issue: issue})
+      Walk(issue.key, depth + 1)
+    endfor
+  enddef
+  Walk('', 0)
+  return rows
+enddef
+
 export def ListLines(jql: string, result: dict<any>): list<string>
-  const issues = get(result, 'issues', [])
-  const rows = issues->mapnew((_, issue) => {
-    const f = get(issue, 'fields', {})
+  const rows = Tree(get(result, 'issues', []))->mapnew((_, node) => {
+    const f = get(node.issue, 'fields', {})
     const assignee = Truncate(Name(get(f, 'assignee', {})), 20)
     return [
-      Str(get(issue, 'key', '')),
+      repeat('  ', node.depth) .. node.issue.key,
+      Truncate(Name(get(f, 'issuetype', {})), 20),
       Truncate(Name(get(f, 'status', {})), 20),
-      empty(assignee) ? '-' : assignee,
+      # The short form of a parent has no assignee field.
+      !empty(assignee) ? assignee : has_key(f, 'assignee') ? '-' : '?',
       Str(get(f, 'summary', '')),
     ]
   })
@@ -127,16 +164,16 @@ export def ListLines(jql: string, result: dict<any>): list<string>
 
   # The column header is line 3 (see ColumnAt()).
   const table = [LIST_COLUMNS] + rows
-  var widths = [0, 0, 0]
+  var widths = [0, 0, 0, 0]
   for row in table
-    for i in range(3)
+    for i in range(4)
       widths[i] = max([widths[i], strdisplaywidth(row[i])])
     endfor
   endfor
   var lines = ['JQL: ' .. jql, '']
   for row in table
-    add(lines, trim(Pad(row[0], widths[0]) .. '  ' .. Pad(row[1], widths[1])
-      .. '  ' .. Pad(row[2], widths[2]) .. '  ' .. row[3], ' ', 2))
+    const cells = widths->mapnew((i, width) => Pad(row[i], width))
+    add(lines, trim(join(cells + [row[4]], '  '), ' ', 2))
   endfor
   if !get(result, 'isLast', true)
     extend(lines, ['', MORE_NOTE])
@@ -288,7 +325,7 @@ def DetailWindow(): number
 enddef
 
 def KeyUnderCursor(): string
-  return matchstr(getline('.'), '^\a[A-Za-z0-9_]*-\d\+\ze\s')
+  return matchstr(getline('.'), '^\s*\zs\a[A-Za-z0-9_]*-\d\+\ze\s')
 enddef
 
 def OpenUnderCursor()
