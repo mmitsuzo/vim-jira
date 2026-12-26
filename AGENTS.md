@@ -224,6 +224,8 @@ before all jobs pass.
 
 ## Commits
 
+- Never commit directly to `main`. Make every change on a new branch and open a
+  pull request. Merge it only when the owner asks for it.
 - AI agents end every commit message they write with a `Co-Authored-By:`
   trailer naming the model used, after a blank line, e.g.
   `Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>`.
