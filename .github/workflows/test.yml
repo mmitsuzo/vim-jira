@@ -38,6 +38,7 @@ jobs:
         if: runner.os == 'Linux'
         env:
           VIM_REF: ${{ matrix.vim }}
+          CFLAGS: -O2 -std=gnu17  # Vim 9.0 does not compile as C23
         run: |
           sudo apt-get update
           sudo apt-get install -y libncurses-dev
