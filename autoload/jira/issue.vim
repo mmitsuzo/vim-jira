@@ -428,12 +428,11 @@ def ContextKey(arg: string): string
     return NormalizeKey(arg)
   endif
   const state = get(b:, 'jira', {})
-  if has_key(state, 'key')
-    return state.key
-  elseif get(state, 'kind', '') == 'list' && !empty(KeyUnderCursor())
-    return KeyUnderCursor()
+  const key = get(state, 'kind', '') == 'list' ? KeyUnderCursor() : get(state, 'key', '')
+  if empty(key)
+    throw 'jira: no issue: give a key or use this in a jira buffer'
   endif
-  throw 'jira: no issue: give a key or use this in a jira buffer'
+  return key  # not a throw at the end: E1027 in Vim 9.0
 enddef
 
 # Re-fetches the list and the detail buffer of key in the current tab.
