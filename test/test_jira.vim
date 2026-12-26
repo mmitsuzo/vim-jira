@@ -125,6 +125,32 @@ def g:Test_login_with_fake_curl()
   h.TeardownFakeCurl(dir)
 enddef
 
+def g:Test_error_messages()
+  h.RequireShell()
+  const dir = h.SetupFakeCurl()
+  const field = {resolution: 'Resolution is required.'}
+  for [body, expected] in [
+      [{errorMessages: [], errors: field}, 'resolution: Resolution is required.'],
+      [{errors: {b: 'Two', a: 'One'}}, 'a: One; b: Two'],
+      [{errorMessages: ['Bad', 'Worse'], errors: field},
+        'Bad; Worse; resolution: Resolution is required.'],
+      [{errorMessages: ['Bad'], errors: {}}, 'Bad'],
+      [{errorMessages: null, errors: null, message: 'Other'}, 'Other'],
+      # Unknown formats are shown as they are
+      [{errors: ['x']}, '{"errors":["x"]}'],
+    ]
+    h.Respond(body, 400)
+    var message = ''
+    try
+      jira.Api('GET', '/x')
+    catch
+      message = v:exception
+    endtry
+    assert_equal('jira: HTTP 400: ' .. expected, message)
+  endfor
+  h.TeardownFakeCurl(dir)
+enddef
+
 def g:Test_login_curl_failure()
   ClearCredentials()
   g:jira_url = 'https://x.atlassian.net'

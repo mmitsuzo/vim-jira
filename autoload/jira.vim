@@ -172,7 +172,11 @@ enddef
 def ErrorMessage(res: dict<any>): string
   const json = res.json
   if type(json) == v:t_dict
-    const msgs = get(json, 'errorMessages', [])
+    # Messages by field, e.g. {"resolution": "Resolution is required."}
+    const errors = get(json, 'errors', {})
+    const by_field = type(errors) != v:t_dict ? []
+      : keys(errors)->sort()->mapnew((_, field) => printf('%s: %s', field, errors[field]))
+    const msgs = (get(json, 'errorMessages', []) ?? []) + by_field
     if !empty(msgs)
       return join(msgs, '; ')
     endif

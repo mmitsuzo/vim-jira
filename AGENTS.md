@@ -139,6 +139,8 @@ being asked.
   of a function with a return type (E1027), no comment on the same line after
   a bare `return` (E1096), and no `if !has(...) && !has(...)`, which it
   evaluates wrongly. Later versions accept all of these, so only CI finds them.
+- Do not change a list taken from a `const` dict (e.g. with `+=`): some Vim
+  versions fail with E741. Build a new list instead.
 - `plugin/` only defines commands; logic lives in `autoload/` and is
   loaded with `import autoload`.
 - Errors are thrown as strings starting with `jira:`, e.g.
