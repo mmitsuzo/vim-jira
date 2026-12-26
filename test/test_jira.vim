@@ -227,6 +227,33 @@ def g:Test_all_functions_compile()
   delete(tmp)
 enddef
 
+const ROOT = expand('<sfile>:p:h:h')
+
+# The repository is in English, except test data (see AGENTS.md).
+def g:Test_no_japanese_outside_tests()
+  # Punctuation, kana, kanji, full-width and half-width forms
+  const japanese = '[\u3000-\u30ff\u31f0-\u31ff\u3400-\u4dbf\u4e00-\u9fff'
+    .. '\uf900-\ufaff\uff00-\uffef\U20000-\U3ffff]'
+  # "*" does not match hidden files.
+  const files = ['*', '**/*', '.[^.]*', '.github/**/*']
+    ->mapnew((_, pattern) => glob(ROOT .. '/' .. pattern, true, true))->flattennew()
+    ->filter((_, file) => filereadable(file))
+    ->map((_, file) => tr(strpart(file, len(ROOT) + 1), '\', '/'))
+    ->filter((_, file) => file !~ '^test/' && file != '.git')
+    ->sort()->uniq()
+  for file in ['AGENTS.md', 'autoload/jira/issue.vim', '.github/workflows/test.yml']
+    assert_true(index(files, file) >= 0, file .. ' is not checked')
+  endfor
+  for file in files
+    const lines = readfile(ROOT .. '/' .. file)
+    for i in range(len(lines))
+      if lines[i] =~ japanese
+        assert_report('Japanese text in ' .. file .. ':' .. (i + 1) .. ': ' .. lines[i])
+      endif
+    endfor
+  endfor
+enddef
+
 def g:Test_help_line_width()
   # Except examples and tables (indented with a tab) and headings with a tag
   for line in readfile(globpath(&runtimepath, 'doc/jira.txt', 0, 1)[0])

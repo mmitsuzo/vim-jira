@@ -62,6 +62,16 @@ being asked.
   twice.
 - Empty summaries and empty comments are refused.
 
+## Language
+
+- Everything in the repository is written in English, also when the
+  conversation is in another language: code, identifiers, comments, messages
+  shown to the user, documentation and file names. The same applies to commit
+  messages, branch names, and pull request titles and descriptions.
+- Exception: test data may contain Japanese or other non-ASCII text where a
+  test needs it, e.g. for column alignment.
+- Reply to the user in the language they use.
+
 ## Layout
 
 | Path | Purpose |
@@ -198,6 +208,8 @@ before all jobs pass.
 - Tests that open buffers should start and end with `only!` and `enew!`.
 - Call `h.RunTimers()` after `:w` in an editor buffer; it is closed by a timer.
 - `Test_help_tags` checks that help tags exist; add new tags to its list.
+- `Test_no_japanese_outside_tests` checks all files except those in `test/`
+  (see Language).
 
 ## Checklist for a change
 
