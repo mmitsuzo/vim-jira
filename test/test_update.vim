@@ -618,3 +618,178 @@ def g:Test_saveas_makes_a_normal_file()
   delete(file)
   TeardownEditorTest(dir)
 enddef
+
+def EditorBuffers(): list<string>
+  return getbufinfo()->mapnew((_, b) => bufname(b.bufnr))
+    ->filter((_, name) => name =~ '^jira://\(edit\|comment\)')
+enddef
+
+def g:Test_hidden_editor_comes_back()
+  if !h.HasShell()
+    return
+  endif
+  const dir = SetupEditorTest()
+  for cmd in ['JiraEdit', 'JiraComment']
+    for close in ['hide', 'set hidden | quit | set nohidden']
+      const what = cmd .. ' ' .. close
+      h.Respond(MakeIssue('Title'))
+      execute cmd 'ABC-1'
+      setline(1, ['My text', '', 'More'])
+      execute close
+      assert_equal(1, winnr('$'), what)
+      execute cmd 'ABC-1'
+      assert_equal(2, winnr('$'), what)
+      assert_equal(['My text', '', 'More'], getline(1, '$'), what)
+      assert_true(&modified, what)
+
+      # Saving still works, and then the buffer is gone
+      h.Respond(MakeIssue('Title'))
+      silent write
+      h.RunTimers()
+      assert_equal(cmd == 'JiraEdit' ? 2 : 1, h.RequestCount(dir), what)
+      assert_equal([], EditorBuffers(), what)
+      silent! :%bwipe!
+      tabnew
+    endfor
+  endfor
+  JiraComment ABC-1
+  assert_equal([''], getline(1, '$'))
+  close
+
+  # Without unsaved text the current version is loaded
+  JiraEdit ABC-1
+  hide
+  h.Respond(MakeIssue('Changed'))
+  JiraEdit ABC-1
+  assert_equal('Changed', getline(1))
+
+  # :q still warns about unsaved text
+  setline(1, 'My text')
+  h.AssertThrows(() => execute('quit'), 'E37:')
+  assert_equal('My text', getline(1))
+  bwipe!
+  TeardownEditorTest(dir)
+enddef
+
+def g:Test_save_all_when_only_editors_are_open()
+  if !h.HasShell()
+    return
+  endif
+  const dir = SetupEditorTest()
+  tabonly
+  JiraComment ABC-1
+  only
+  setline(1, 'One')
+  JiraComment ABC-2
+  setline(1, 'Two')
+  h.Respond({id: '1'})
+  silent wall
+  h.RunTimers()
+  assert_equal(2, h.RequestCount(dir))
+  assert_equal([], EditorBuffers())
+  assert_equal([1, 1], [tabpagenr('$'), winnr('$')])
+  assert_true(&modifiable)
+  TeardownEditorTest(dir)
+enddef
+
+def g:Test_save_without_room_to_split()
+  if !h.HasShell()
+    return
+  endif
+  const dir = SetupEditorTest()
+  for cmd in ['write', 'wq']
+    JiraComment ABC-1
+    only
+    setline(1, 'My text')
+    # The window must keep its full height: a split fails
+    &winheight = winheight(0)
+    &winminheight = winheight(0)
+    h.AssertThrows(() => execute('split'), 'E36:')
+    h.Respond({id: '1'})
+    execute 'silent' cmd
+    h.RunTimers()
+    set winminheight& winheight&
+    assert_equal(1, h.RequestCount(dir), cmd)
+    assert_equal([], EditorBuffers(), cmd)
+    assert_equal([2, 1], [tabpagenr('$'), winnr('$')], cmd)
+    assert_true(&modifiable, cmd)
+  endfor
+  TeardownEditorTest(dir)
+enddef
+
+def g:Test_editor_that_cannot_be_closed()
+  if !h.HasShell()
+    return
+  endif
+  const dir = SetupEditorTest()
+  # No window can be opened to replace the last one
+  for cmd in ['autocmd WinNew * throw "no new window"',
+      'silent! setlocal winfixbuf']
+    silent! tabonly!
+    JiraComment ABC-1
+    only
+    setline(1, 'My text')
+    h.Respond({id: '1'})
+    execute cmd
+    try
+      silent write
+      h.RunTimers()
+    finally
+      autocmd! WinNew
+      silent! set nowinfixbuf
+    endtry
+    assert_equal(1, h.RequestCount(dir), cmd)
+    assert_true(&modifiable, cmd)
+    assert_false(&modified, cmd)
+    silent! :%bwipe!
+  endfor
+
+  # Text typed before the editor is closed is kept
+  JiraComment ABC-1
+  setline(1, 'My text')
+  h.Respond({id: '1'})
+  silent write
+  setline(1, 'Another text')
+  h.RunTimers()
+  assert_equal('jira://comment/ABC-1', bufname())
+  assert_equal('Another text', getline(1))
+  assert_true(&modified)
+  assert_equal(1, h.RequestCount(dir))
+  # The same text is never posted again, a changed one is
+  setline(1, 'My text')
+  silent write
+  assert_equal(1, h.RequestCount(dir))
+  assert_false(&modified)
+  setline(1, 'Another text')
+  silent write
+  h.RunTimers()
+  assert_equal(2, h.RequestCount(dir))
+  assert_equal([], EditorBuffers())
+  TeardownEditorTest(dir)
+enddef
+
+def g:Test_unchanged_editor_in_last_window()
+  if !h.HasShell()
+    return
+  endif
+  const dir = SetupEditorTest()
+  # :wq closes only the editor
+  JiraEdit ABC-1
+  only
+  silent wq
+  h.RunTimers()
+  assert_equal([2, 1], [tabpagenr('$'), winnr('$')])
+  assert_notmatch('^jira://edit', bufname())
+  # :w leaves it open, and nothing else
+  if tabpagenr('$') == 1
+    tabnew
+  endif
+  JiraEdit ABC-1
+  only
+  silent write
+  h.RunTimers()
+  assert_equal([2, 1], [tabpagenr('$'), winnr('$')])
+  assert_equal('jira://edit/ABC-1', bufname())
+  bwipe!
+  TeardownEditorTest(dir)
+enddef

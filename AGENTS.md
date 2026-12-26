@@ -91,6 +91,11 @@ being asked.
   close another window or quit Vim. A 0 ms timer (`FinishEditor()`) closes it
   and reloads the views. If saving fails the buffer must stay modified, which
   makes `:wq` fail as well.
+- `KeepOtherWindow()` opens a tab page, not a split, which can fail with E36.
+- After saving, the text is remembered in `b:jira.sent`, so that it cannot be
+  sent twice if the editor could not be closed. Do not lock the buffer.
+- Editors use the default `bufhidden`, so `:hide` keeps the text and `:q`
+  still warns about it. `GotoEditor()` shows a hidden editor again.
 - `BufWriteCmd` also runs for `:w file` and `:saveas file`; only a write to
   the editor's own name (`EditorName()`) may be sent to Jira.
 - Find editors by exact name (`GotoEditor()`): `bufnr(name)` and

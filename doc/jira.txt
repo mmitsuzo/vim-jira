@@ -242,7 +242,11 @@ reloaded.
 							*jira-editor*
 The following applies to edit and comment buffers:
 - |:wq|, |:x| and |ZZ| save too and close only the editor, not Vim, even if
-  the editor is the last window.
+  the editor is the last window. But |:x| and |ZZ| do not write a buffer
+  without changes: they are the same as |:q| then, which quits Vim if the
+  editor is the last window.
+- After |:hide| your text is kept; |:JiraEdit| or |:JiraComment| for the same
+  issue shows it again.
 - If saving fails, the editor stays open with your text, also with |:wq|.
 - ":w {file}" writes the text to {file}. Nothing is sent to Jira and the
   editor stays open. After ":saveas {file}" the buffer is no longer an
