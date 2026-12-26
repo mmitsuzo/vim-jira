@@ -235,7 +235,8 @@ def g:Test_no_japanese_outside_tests()
   const japanese = '[\u3000-\u30ff\u31f0-\u31ff\u3400-\u4dbf\u4e00-\u9fff'
     .. '\uf900-\ufaff\uff00-\uffef\U20000-\U3ffff]'
   # "*" does not match hidden files.
-  const files = ['*', '**/*', '.[^.]*', '.github/**/*']
+  const files = ['*', '**/*', '.[^.]*', '.github/**/*',
+      '.claude/settings.json', '.claude/hooks/*']
     ->mapnew((_, pattern) => glob(ROOT .. '/' .. pattern, true, true))->flattennew()
     ->filter((_, file) => filereadable(file))
     ->map((_, file) => tr(strpart(file, len(ROOT) + 1), '\', '/'))
