@@ -586,7 +586,7 @@ def KeepOtherWindow()
   const editor = win_getid()
   silent keepalt split
   if bufnr('#') > 0 && bufexists(bufnr('#'))
-    silent buffer #
+    execute 'silent buffer' bufnr('#')  # "buffer #" would be a comment
   else
     enew
   endif

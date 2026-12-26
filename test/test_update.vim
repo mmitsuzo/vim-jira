@@ -416,11 +416,14 @@ def g:Test_save_closes_only_the_editor()
 
       # The editor is the only window in its tab
       only!
+      silent edit previous
+      silent edit current
       execute editor 'ABC-1'
       only
       setline(1, 'New')
       execute 'silent' cmd
       h.RunTimers()
+      assert_equal('previous', bufname(), what)
       assert_equal(2, tabpagenr('$'), what)
       assert_equal(1, winnr('$'), what)
       assert_notmatch('^jira://\(edit\|comment\)', bufname(), what)
