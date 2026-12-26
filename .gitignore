@@ -6,3 +6,5 @@ doc/tags
 # Local credentials must never be committed
 .env
 *.local.sh
+# Personal settings of Claude Code
+.claude/settings.local.json
