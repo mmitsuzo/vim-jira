@@ -148,7 +148,7 @@ Security notes:
 	JQL: assignee = currentUser() AND resolution = Unresolved ORDER BY ...
 
 	KEY         TYPE      STATUS       ASSIGNEE  SUMMARY
-	ABC-3       Epic      In Progress  ?         New login
+	ABC-3       Epic      In Progress  Bob       New login
 	  ABC-12    Story     In Progress  Alice     Fix the login page
 	    ABC-15  Sub-task  To Do        Alice     Add tests
 	ABC-7       Task      To Do        -         Write release notes
@@ -195,7 +195,10 @@ Mappings in both buffers:				*jira-mappings*
 	s	change the status		|:JiraTransition|
 	r	reload from Jira
 	q	close the window
-In the list, e, c and s act on the issue under the cursor.
+In the list, e, c and s act on the issue under the cursor. The cursor stays on
+that issue when the list is reloaded, even if the order changes. If the issue
+no longer matches the search, the cursor stays on the same line and a message
+says that the issue is no longer in the list.
 
 Hierarchy						*jira-hierarchy*
 
@@ -203,13 +206,31 @@ The list is a tree: each issue is shown below its parent (e.g. epic, story,
 sub-task), indented by two spaces per level. Issues with the same parent
 keep the order of the search result.
 
-If the parent of an issue is not in the search result, it is shown anyway,
-so that you can see where the issue belongs. Such a parent has "?" as
-assignee, because Jira does not return it with the child. Only the direct
-parent is added; include the higher levels in the JQL to see them, e.g.: >
+The parents of the issues found, their parents and so on are always shown, so
+that you can see where an issue belongs. The list can therefore contain
+issues that do not match your search. They are loaded with a few additional
+requests and do not count towards |g:jira_max_results|.
 
-	:JiraIssues project = ABC AND resolution = Unresolved
+A parent that Jira does not return, e.g. because you may not see it, has "?"
+as assignee, and the levels above it are not known. If the parents cannot be
+loaded because of an error, such as a timeout, the list is shown with a
+warning that the hierarchy may be incomplete. Press "r" to try again.
+
+Folding the list						*jira-folding*
+
+An issue and everything below it is a fold, so Vim's standard commands work
+in the list, e.g. |za| to open or close the issue under the cursor, |zM| to
+close all and |zR| to open all. A closed fold shows the row of its first
+issue and the number of hidden issues: >
+
+	ABC-3       Epic      In Progress  Bob       New login  [+2]
 <
+A row that is too long for the window is shortened, so that the number can
+always be seen.
+
+<CR>, e, c and s act on the issue shown. |:JiraIssues| starts with all folds
+open. Folds that you closed stay closed when the list is reloaded or sorted.
+
 Sorting the list						*jira-sort*
 
 Press "o" in the list to sort it by the column under the cursor (on any

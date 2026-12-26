@@ -12,7 +12,9 @@ Read `doc/jira.txt` first to see the current behaviour.
 These are decisions made by the project owner. Do not change them without
 being asked.
 
-- **Simple and clean** is the most important quality. Prefer small, obvious
+- **The most important goal is to let the user review hierarchical Jira
+  issues efficiently.**
+- **Simple and clean** is the most important quality of the code. Prefer small, obvious
   code and few commands, mappings and options. Avoid adding features or
   options that were not requested.
 - **Jira Cloud only** (`https://<site>.atlassian.net`, REST API v3). No Jira
@@ -77,10 +79,14 @@ being asked.
 - The list has a column header on line 3. `o` sorts by the column under
   the cursor by rewriting the JQL `ORDER BY` (`SortJql()`) and searching
   again; sorting is never done locally, so it stays correct with paging.
-- The list is a tree built by `Tree()` from the `parent` field of the search
-  result, without extra requests. Siblings keep Jira's order. A parent
-  missing from the result is added from the short form in that field, which
-  has no assignee (shown as `?`) and no parent of its own.
+- The list is a tree built by `Tree()` (a pure function) from the `parent`
+  field. Siblings keep Jira's order. Ancestors missing from the search result
+  are fetched by `LoadAncestors()`, level by level, and put in front of their
+  first child. They do not count towards `g:jira_max_results`.
+- An ancestor that is not in the response (deleted, no permission) is shown
+  in the short form of the `parent` field, which has no assignee (shown as
+  `?`) and no parent of its own. Only an error such as a timeout gives a
+  warning; the list is shown anyway.
 - The detail view needs two requests: the issue, then its children with the
   JQL `parent = KEY` (the `subtasks` field lacks the stories of an epic).
   `<CR>` jumps only from lines above `## Description`; below is free text.
@@ -106,6 +112,17 @@ being asked.
   `bufwinid(name)` also match a part of a name (ABC-1 in ABC-12).
 - Searches use `POST /rest/api/3/search/jql` and follow `nextPageToken`
   (100 per page) up to `g:jira_max_results` (default 1000, 0 = no limit).
+- The tree is folded with `foldexpr` (`FoldLevel()`, based on the
+  indentation). The fold options are window-local: set them only with
+  `setlocal` / `&l:` in `SetFoldOptions()`. Do not set 'fillchars' there: Vim
+  9.0.0000 changes it for other windows too.
+- A reload fills the buffer again, so `ShowList()` remembers the closed folds
+  and the cursor of each window by issue key (`TakeView()`, `RestoreView()`).
+  Never restore only the line number: the order can change, and the next `s`,
+  `e` or `c` would act on another issue. Only sorting keeps the line.
+- Ancestors are fetched with `POST /rest/api/3/issue/bulkfetch`, at most 100
+  keys per request. It leaves out unknown and hidden issues, returns them in
+  id order, and returns a moved issue with its new key.
 - Other endpoints: `GET /rest/api/3/myself`, `GET|PUT /rest/api/3/issue/KEY`,
   `POST /rest/api/3/issue/KEY/comment`,
   `GET|POST /rest/api/3/issue/KEY/transitions`.
@@ -159,7 +176,7 @@ before all jobs pass.
   shell-script fake curl as `g:jira_curl` with dummy credentials.
   `h.Respond(body, status)` sets the response for all requests;
   `h.RespondSequence([...])` sets the responses of the next requests in
-  order; `h.LastConfig(dir, n)` returns the curl config of request n
+  order, `h.RespondStatus(n, status)` the status of request n; `h.LastConfig(dir, n)` returns the curl config of request n
   (method, URL, body); `h.RequestCount(dir)` counts requests. Start such
   tests with `h.RequireShell()`, which skips them on native Windows Vim, and
   finish with `h.TeardownFakeCurl(dir)`.

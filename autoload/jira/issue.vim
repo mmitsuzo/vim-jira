@@ -53,6 +53,59 @@ export def Search(jql: string): dict<any>
   return {}
 enddef
 
+# Key of the parent of issue, or ''.
+def ParentKey(issue: dict<any>): string
+  const parent = get(get(issue, 'fields', {}), 'parent', null)
+  return type(parent) == v:t_dict ? Str(get(parent, 'key', '')) : ''
+enddef
+
+# Parent keys of issues that are not in known yet, and adds them to known.
+def NewParents(issues: list<any>, known: dict<bool>): list<string>
+  var keys: list<string> = []
+  for issue in issues
+    const key = ParentKey(issue)
+    if !empty(key) && !has_key(known, key)
+      known[key] = true
+      add(keys, key)
+    endif
+  endfor
+  return keys
+enddef
+
+# Fetches the ancestors of issues that are not in issues, level by level.
+# Returns {ancestors, error}: ancestors by key, and the message if loading
+# stopped because of an error, else ''. Jira leaves out keys that do not
+# exist or that the user may not see.
+export def LoadAncestors(issues: list<any>): dict<any>
+  var ancestors: dict<any> = {}
+  var known: dict<bool> = {}  # never requested (again)
+  for issue in issues
+    known[issue.key] = true
+  endfor
+  try
+    var missing = NewParents(issues, known)
+    while !empty(missing)
+      var found: list<any> = []
+      for start in range(0, len(missing) - 1, PAGE_SIZE)
+        const keys = missing[start : start + PAGE_SIZE - 1]
+        const response = jira.Api('POST', '/rest/api/3/issue/bulkfetch',
+          json_encode({issueIdsOrKeys: keys, fields: LIST_FIELDS}))
+        for issue in get(response, 'issues', [])
+          # A moved issue is returned with its new key.
+          if index(keys, issue.key) >= 0
+            ancestors[issue.key] = issue
+            add(found, issue)
+          endif
+        endfor
+      endfor
+      missing = NewParents(found, known)
+    endwhile
+  catch /^jira:/
+    return {ancestors: ancestors, error: v:exception}
+  endtry
+  return {ancestors: ancestors, error: ''}
+enddef
+
 export def Fetch(key: string): dict<any>
   return jira.Api('GET', '/rest/api/3/issue/' .. key
     .. '?fields=' .. join(DETAIL_FIELDS, ','))
@@ -110,26 +163,29 @@ enddef
 
 # Orders issues as a tree, children below their parent, as a list of
 # {depth, issue}. Siblings keep the order of issues. A parent that is not in
-# issues is added in front of its first child, using the short form (key,
-# summary, status, type) that Jira returns in the parent field.
-export def Tree(issues: list<any>): list<dict<any>>
+# issues is added in front of its first child. It is taken from ancestors (see
+# LoadAncestors()), or else it is the short form (key, summary, status, type)
+# that Jira returns in the parent field.
+export def Tree(issues: list<any>, ancestors: dict<any> = {}): list<dict<any>>
   var known: dict<bool> = {}
   for issue in issues
     known[issue.key] = true
   endfor
 
   var children: dict<list<any>> = {'': []}  # parent key ('' = none) -> issues
-  for issue in issues
-    const parent = get(get(issue, 'fields', {}), 'parent', null)
-    const key = type(parent) == v:t_dict ? Str(get(parent, 'key', '')) : ''
+  def Add(issue: dict<any>)
+    const key = ParentKey(issue)
     if !empty(key) && !has_key(known, key)
       known[key] = true
-      add(children[''], parent)
+      Add(get(ancestors, key, issue.fields.parent))
     endif
     if !has_key(children, key)
       children[key] = []
     endif
     add(children[key], issue)
+  enddef
+  for issue in issues
+    Add(issue)
   endfor
 
   var rows: list<dict<any>> = []
@@ -141,6 +197,10 @@ export def Tree(issues: list<any>): list<dict<any>>
     endfor
   enddef
   Walk('', 0)
+  # Never drop an issue, even if Jira returned parents that form a cycle.
+  for issue in issues
+    Walk(ParentKey(issue), 0)
+  endfor
   return rows
 enddef
 
@@ -172,8 +232,9 @@ def Table(rows: list<list<string>>): list<string>
   })
 enddef
 
+# result: see Search(), with the ancestors of LoadAncestors() if there are any.
 export def ListLines(jql: string, result: dict<any>): list<string>
-  const rows = Tree(get(result, 'issues', []))
+  const rows = Tree(get(result, 'issues', []), get(result, 'ancestors', {}))
     ->mapnew((_, node) => Row(node.issue, node.depth))
   if empty(rows)
     return ['JQL: ' .. jql, '', '(no issues)']
@@ -186,6 +247,30 @@ export def ListLines(jql: string, result: dict<any>): list<string>
     extend(lines, ['', MORE_NOTE])
   endif
   return lines
+enddef
+
+# Key of the issue on a line of the list, or ''.
+def KeyOf(line: string): string
+  return matchstr(line, '^\s*\zs\a[A-Za-z0-9_]*-\d\+\ze\s')
+enddef
+
+# 'foldexpr' of the list: an issue with children starts a fold. next is the
+# line below line.
+export def FoldLevel(line: string, next: string): string
+  if empty(KeyOf(line))
+    return '0'
+  endif
+  const depth = len(matchstr(line, '^ *')) / 2
+  const has_children = !empty(KeyOf(next)) && len(matchstr(next, '^ *')) / 2 > depth
+  return has_children ? '>' .. (depth + 1) : string(depth)
+enddef
+
+# 'foldtext' of the list: the row of the parent and the number of hidden rows,
+# as wide as the text area, so that Vim does not fill the line with dashes.
+export def FoldText(): string
+  const width = winwidth(0) - getwininfo(win_getid())[0].textoff
+  const hidden = '  [+' .. (v:foldend - v:foldstart) .. ']'
+  return Pad(Truncate(getline(v:foldstart), width - len(hidden)) .. hidden, width)
 enddef
 
 # JQL field of the list column at display column vcol of the header line
@@ -309,23 +394,132 @@ def Show(opencmd: string, name: string, lines: list<string>, state: dict<any>)
     if state.kind == 'list'
       nnoremap <buffer> <nowait> <silent> o <ScriptCmd>Sort()<CR>
       setlocal filetype=jiraissues
+      autocmd! BufEnter,BufWinEnter <buffer> SetFoldOptions()
     else
       setlocal filetype=markdown
     endif
   endif
 enddef
 
-def ShowList(opencmd: string, jql: string): bool
+const FOLDEXPR = 'jira#issue#FoldLevel(getline(v:lnum), getline(v:lnum + 1))'
+
+# Makes the tree foldable in the current window. The options are local to the
+# list in this window; Vim restores them when the list is shown again.
+def SetFoldOptions()
+  if &l:foldexpr == FOLDEXPR
+    return
+  endif
+  &l:foldexpr = FOLDEXPR
+  &l:foldtext = 'jira#issue#FoldText()'
+  setlocal foldmethod=expr foldlevel=99 foldminlines=1 foldenable
+enddef
+
+# Calls F in every window that shows the list, which is the current buffer.
+def InListWindows(F: func(number))
+  const current = win_getid()
+  for w in win_findbuf(bufnr())
+    noautocmd call win_gotoid(w)
+    F(w)
+  endfor
+  noautocmd call win_gotoid(current)
+enddef
+
+# Keys of the closed folds in the current window, also of nested ones. Opens
+# them, because the folds inside a closed fold cannot be seen.
+def TakeClosedFolds(): list<string>
+  var closed: list<string> = []
+  for lnum in range(1, line('$'))
+    if foldclosed(lnum) == lnum
+      add(closed, KeyOf(getline(lnum)))
+      execute ':' .. lnum .. 'foldopen'
+    endif
+  endfor
+  return closed
+enddef
+
+# Opens all folds in the current window except those of the issues in closed.
+def SetClosedFolds(closed: list<string>)
+  setlocal foldlevel=99
+  # From the bottom, so that nested folds are closed first.
+  for lnum in range(line('$'), 1, -1)
+    if index(closed, KeyOf(getline(lnum))) >= 0
+        && FoldLevel(getline(lnum), getline(lnum + 1)) =~ '^>'
+      # There may be no fold (E490) if the user changed 'foldmethod'.
+      silent! execute ':' .. lnum .. 'foldclose'
+    endif
+  endfor
+enddef
+
+# Cursor and closed folds of the current window, for RestoreView(). In a closed
+# fold the cursor is on the row that is shown.
+def TakeView(): dict<any>
+  const key = KeyUnderCursor()
+  var pos = getcurpos()
+  if foldclosed('.') > 0
+    pos[1] = foldclosed('.')
+  endif
+  return {key: key, pos: pos, closed: TakeClosedFolds()}
+enddef
+
+# Puts the cursor on the issue it was on, or on the same line if by_key is
+# false or the issue is gone. Returns the key of an issue that is gone, or ''.
+def RestoreView(view: dict<any>, by_key: bool): string
+  SetClosedFolds(view.closed)
+  const index = by_key && !empty(view.key)
+    ? getline(1, '$')->map((_, line) => KeyOf(line))->index(view.key) : -1
+  var pos = copy(view.pos)
+  if index >= 0
+    pos[1] = index + 1
+  endif
+  setpos('.', pos)
+  # The issue may have moved into a closed fold.
+  while index >= 0 && foldclosed('.') > 0 && foldclosed('.') < line('.')
+    foldopen
+  endwhile
+  return by_key && index < 0 ? view.key : ''
+enddef
+
+# keep: what each window keeps when the current buffer is the list already:
+# '' = nothing (a new search), 'line' = closed folds and the cursor line,
+# 'issue' = closed folds and the issue under the cursor.
+# Returns the keys of issues under a cursor that are no longer in the list.
+def ShowList(opencmd: string, jql: string, keep: string = ''): list<string>
   echo 'jira: searching...'
+  var gone: list<string> = []
+  var error = ''
   try
-    const lines = ListLines(jql, Search(jql))
+    var result = Search(jql)
+    const loaded = LoadAncestors(result.issues)
+    result.ancestors = loaded.ancestors
+    error = loaded.error
+    const lines = ListLines(jql, result)
+    var views: dict<dict<any>> = {}  # by window
+    if !empty(keep)
+      InListWindows((w) => {
+        views[w] = TakeView()
+      })
+    endif
     Show(opencmd, LIST_BUFFER, lines, {kind: 'list', jql: jql})
+    SetFoldOptions()
+    InListWindows((w) => {
+      if has_key(views, w)
+        add(gone, RestoreView(views[w], keep == 'issue'))
+      else
+        SetClosedFolds([])
+      endif
+    })
   catch /^jira:/
     ErrorMsg(v:exception)
-    return false
+    return []
   endtry
   redraw | echo ''
-  return true
+  if !empty(error)
+    echohl WarningMsg
+    echomsg Truncate('jira: the hierarchy may be incomplete: '
+      .. substitute(error, '^jira: ', '', ''), v:echospace)
+    echohl None
+  endif
+  return gone->filter((_, key) => !empty(key))
 enddef
 
 def ShowIssue(opencmd: string, key: string): bool
@@ -352,8 +546,9 @@ def DetailWindow(): number
   return 0
 enddef
 
+# In a closed fold it is the issue whose row is shown.
 def KeyUnderCursor(): string
-  return matchstr(getline('.'), '^\s*\zs\a[A-Za-z0-9_]*-\d\+\ze\s')
+  return KeyOf(getline(foldclosed('.') > 0 ? foldclosed('.') : line('.')))
 enddef
 
 # Key of the parent or child issue on the cursor line of a detail buffer.
@@ -386,15 +581,35 @@ def OpenUnderCursor()
   endif
 enddef
 
-def Refresh()
+# Reloads the list or detail buffer in the current window. Returns the keys of
+# issues that are no longer in the list, see ShowList().
+def Reload(): list<string>
   const state = get(b:, 'jira', {})
-  const pos = getcurpos()
   if get(state, 'kind', '') == 'list'
-    ShowList('edit', state.jql)
+    return ShowList('edit', state.jql, 'issue')
   elseif get(state, 'kind', '') == 'issue'
+    const pos = getcurpos()
     ShowIssue('edit', state.key)
+    setpos('.', pos)
   endif
-  setpos('.', pos)
+  return []
+enddef
+
+# Shows what was done to issue key, and which issues are no longer in the list.
+# key is not repeated: Vim cuts out the middle of a long message.
+def Report(key: string, done: string, gone: list<string>)
+  const keys = uniq(sort(copy(gone)))
+  var parts = empty(done) ? [] : [key .. done]
+  if !empty(keys)
+    add(parts, (keys == [key] ? '' : join(keys, ', ') .. ' ') .. 'no longer in the list')
+  endif
+  if !empty(parts)
+    echomsg 'jira: ' .. join(parts, '; ')
+  endif
+enddef
+
+def Refresh()
+  Report('', '', Reload())
 enddef
 
 # Searches again, ordered by the column under the cursor (see SortJql()).
@@ -403,9 +618,8 @@ def Sort()
   if empty(field)
     return
   endif
-  const pos = getcurpos()
-  ShowList('edit', SortJql(b:jira.jql, field))
-  setpos('.', pos)
+  # The cursor stays in the column, so that "o" again reverses the order.
+  ShowList('edit', SortJql(b:jira.jql, field), 'line')
 enddef
 
 def Close()
@@ -436,17 +650,20 @@ def ContextKey(arg: string): string
 enddef
 
 # Re-fetches the list and the detail buffer of key in the current tab.
-def RefreshViews(key: string)
+# Returns the keys of issues that are no longer in the list.
+def RefreshViews(key: string): list<string>
   const current = win_getid()
+  var gone: list<string> = []
   for w in gettabinfo(tabpagenr())[0].windows
     const state = getbufvar(winbufnr(w), 'jira', {})
     if get(state, 'kind', '') == 'list'
         || (get(state, 'kind', '') == 'issue' && state.key == key)
       win_gotoid(w)
-      Refresh()
+      extend(gone, Reload())
     endif
   endfor
   win_gotoid(current)
+  return gone
 enddef
 
 def EditorName(kind: string, key: string): string
@@ -630,8 +847,8 @@ def FinishEditor(buf: number, state: dict<any>)
   catch /^Vim/
     ErrorMsg('jira: saved, but the editor cannot be closed: ' .. v:exception)
   endtry
-  RefreshViews(state.key)
-  echomsg 'jira: ' .. state.key .. (state.kind == 'edit' ? ' updated' : ': comment added')
+  const gone = RefreshViews(state.key)
+  Report(state.key, state.kind == 'edit' ? ' updated' : ': comment added', gone)
 enddef
 
 # Whether to ask before sending: with these options Vim also writes buffers
@@ -805,10 +1022,10 @@ export def Transition(arg: string = '')
     const t = transitions[index]
     jira.Api('POST', '/rest/api/3/issue/' .. key .. '/transitions',
       json_encode({transition: {id: t.id}}))
-    RefreshViews(key)
+    const gone = RefreshViews(key)
     redraw
     const target = Name(get(t, 'to', {}))
-    echomsg 'jira: ' .. key .. ' -> ' .. (empty(target) ? Str(get(t, 'name', '')) : target)
+    Report(key, ' -> ' .. (empty(target) ? Str(get(t, 'name', '')) : target), gone)
   catch /^jira:/
     ErrorMsg(v:exception)
   endtry
