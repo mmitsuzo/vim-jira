@@ -252,8 +252,8 @@ The following applies to edit and comment buffers:
 How changes are detected: when the editor opens, the summary and the
 description text shown in it are remembered. On |:w| the buffer is split
 into summary (line 1) and description (after the first blank line; blank
-lines at its start and end are ignored) and compared line by line with
-what was shown. A field is sent only if it differs, so after editing only
+lines at its start and end and spaces around the summary are ignored) and
+compared line by line with what was shown. A field is sent only if it differs, so after editing only
 the summary the description is left exactly as it is in Jira.
 
 						*jira-edit-conflict*

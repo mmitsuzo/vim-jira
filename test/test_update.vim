@@ -330,9 +330,7 @@ enddef
 # An extra tab stays open, so that a bug cannot quit the Vim running the tests.
 def SetupEditorTest(): string
   const dir = h.SetupFakeCurl()
-  silent! tabonly!
-  silent! only!
-  enew!
+  silent! :%bwipe!  # also hidden editors of earlier tests
   tabnew
   h.Respond(MakeIssue('Title', {type: 'doc', version: 1, content: [P('Text')]}))
   return dir
@@ -539,6 +537,50 @@ def g:Test_write_editor_to_other_file()
     assert_equal('My text', readfile(file)[0], editor)
     bwipe!
     delete(file)
+  endfor
+  TeardownEditorTest(dir)
+enddef
+
+def g:Test_unedited_fields_are_not_sent()
+  if !h.HasShell()
+    return
+  endif
+  const dir = SetupEditorTest()
+  const text = {type: 'text', text: 'Text', marks: [{type: 'strong'}]}
+  const br = {type: 'hardBreak'}
+  for [summary, inline] in [['Title', [br, text]], [' Title', [text, br]],
+      ['Title  ', [br, br, text, br, br]]]
+    const desc = {type: 'doc', version: 1, content: [{type: 'paragraph', content: inline}]}
+    const what = string([summary, len(inline)])
+    const reply = MakeIssue(summary, desc)
+
+    # Nothing edited
+    h.Respond(reply)
+    JiraEdit ABC-1
+    h.Respond(reply)
+    silent write
+    h.RunTimers()
+    assert_equal(0, h.RequestCount(dir), what)
+
+    # Only the summary edited
+    setline(1, 'New')
+    silent write
+    h.RunTimers()
+    var put = join(h.LastConfig(dir, 2), "\n")
+    assert_match('request = "PUT"', put, what)
+    assert_match('New', put, what)
+    assert_notmatch('description', put, what)
+
+    # Only the description edited
+    h.Respond(reply)
+    JiraEdit ABC-1
+    append('$', 'More')
+    h.Respond(reply)
+    silent write
+    h.RunTimers()
+    put = join(h.LastConfig(dir, 2), "\n")
+    assert_match('More', put, what)
+    assert_notmatch('summary', put, what)
   endfor
   TeardownEditorTest(dir)
 enddef

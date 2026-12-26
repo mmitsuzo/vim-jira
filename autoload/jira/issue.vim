@@ -662,13 +662,14 @@ export def Edit(arg: string = '')
       return
     endif
     const f = get(Fetch(key), 'fields', {})
-    const summary = Str(get(f, 'summary', ''))
-    const description = adf.ToLines(get(f, 'description', {}))
+    const lines = [Str(get(f, 'summary', '')), '']
+      + adf.ToLines(get(f, 'description', {}))
+    # summary, description: parsed like the edited text will be, so that text
+    # that was not edited is never seen as changed.
     # original: the values as Jira returned them, for the conflict check.
-    OpenEditor([summary, ''] + description,
-      {kind: 'edit', key: key, summary: summary, description: description,
+    OpenEditor(lines, ParseEditLines(lines)->extend({kind: 'edit', key: key,
         original: {summary: get(f, 'summary', null),
-          description: get(f, 'description', null)}},
+          description: get(f, 'description', null)}}),
       'Line 1: summary, from line 3: description. :w saves, :q! cancels')
   catch /^jira:/
     ErrorMsg(v:exception)
