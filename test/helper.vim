@@ -95,3 +95,8 @@ export def TeardownFakeCurl(dir: string)
   fake_dir = ''
   ClearCredentials()
 enddef
+
+# Runs due timers: an editor buffer is closed by a timer after saving.
+export def RunTimers()
+  sleep 50m
+enddef

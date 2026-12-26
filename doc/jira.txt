@@ -239,6 +239,16 @@ Write it with |:w| to save to Jira and close it; |:q!| cancels. Only fields
 you changed are sent. After saving, the list and the detail buffer are
 reloaded.
 
+							*jira-editor*
+The following applies to edit and comment buffers:
+- |:wq|, |:x| and |ZZ| save too and close only the editor, not Vim, even if
+  the editor is the last window.
+- If saving fails, the editor stays open with your text, also with |:wq|.
+- ":w {file}" writes the text to {file}. Nothing is sent to Jira and the
+  editor stays open.
+- If the editor of an issue is already open, in any tab page, |:JiraEdit| and
+  |:JiraComment| jump to it and leave its text alone.
+
 How changes are detected: when the editor opens, the summary and the
 description text shown in it are remembered. On |:w| the buffer is split
 into summary (line 1) and description (after the first blank line; blank

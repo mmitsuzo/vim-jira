@@ -107,6 +107,7 @@ def g:Test_edit_issue()
   # Unchanged: nothing is sent
   h.RespondSequence([])
   silent write
+  h.RunTimers()
   assert_equal(0, h.RequestCount(dir))
 
   # Summary only: description is not sent, so its formatting is kept.
@@ -115,6 +116,7 @@ def g:Test_edit_issue()
   setline(1, 'New title')
   h.RespondSequence([MakeIssue('Old title', desc), '', MakeIssue('New title', desc)])
   silent write
+  h.RunTimers()
   assert_equal(4, h.RequestCount(dir))
   const check = join(h.LastConfig(dir, 1), "\n")
   assert_match('request = "GET"', check)
@@ -136,6 +138,7 @@ def g:Test_edit_issue()
   setline(3, ['New text', '', '- item'])
   h.RespondSequence([MakeIssue('New title', desc), '', MakeIssue('New title')])
   silent write
+  h.RunTimers()
   assert_match('issue/ABC-1?fields=description"', join(h.LastConfig(dir, 1)))
   const put2 = join(h.LastConfig(dir, 2), "\n")
   assert_match('bulletList', put2)
@@ -147,6 +150,7 @@ def g:Test_edit_issue()
   setline(1, '')
   h.RespondSequence([])
   silent write
+  h.RunTimers()
   assert_equal(0, h.RequestCount(dir))
   assert_equal('jira://edit/ABC-1', bufname())
   assert_true(&modified)
@@ -192,6 +196,7 @@ def g:Test_edit_conflict()
   setline(3, 'My text')
   h.RespondSequence([MakeIssue('Title', bold)])
   silent write
+  h.RunTimers()
   assert_equal(1, h.RequestCount(dir))
   assert_equal('jira://edit/ABC-1', bufname())
   assert_true(&modified)
@@ -202,6 +207,7 @@ def g:Test_edit_conflict()
   setline(1, 'New')
   h.RespondSequence([MakeIssue('Title', bold), '', MakeIssue('New', bold)])
   silent write
+  h.RunTimers()
   assert_equal(4, h.RequestCount(dir))
   assert_notmatch('description', join(h.LastConfig(dir, 2)))
   assert_equal('jira://issue/ABC-1', bufname())
@@ -212,10 +218,12 @@ def g:Test_edit_conflict()
   setline(1, 'Mine')
   h.RespondSequence([MakeIssue('Theirs', desc)])
   silent write
+  h.RunTimers()
   assert_equal(1, h.RequestCount(dir))
   assert_true(&modified)
   h.RespondSequence(['', MakeIssue('Mine', desc)])
   silent write!
+  h.RunTimers()
   assert_equal(3, h.RequestCount(dir))
   const put = join(h.LastConfig(dir, 1), "\n")
   assert_match('request = "PUT"', put)
@@ -245,12 +253,14 @@ def g:Test_add_comment()
   # Empty comment is not posted
   h.RespondSequence([])
   silent write
+  h.RunTimers()
   assert_equal(0, h.RequestCount(dir))
   assert_equal('jira://comment/ABC-1', bufname())
 
   setline(1, ['Looks good', 'thanks'])
   h.RespondSequence(['{"id":"1"}', {isLast: true, issues: []}])
   silent write
+  h.RunTimers()
   const post = join(h.LastConfig(dir, 1), "\n")
   assert_match('request = "POST"', post)
   assert_match('url = "https://x.atlassian.net/rest/api/3/issue/ABC-1/comment"', post)
@@ -313,4 +323,219 @@ def g:Test_context_key_required()
   silent JiraComment
   silent JiraTransition
   assert_equal('', bufname())
+enddef
+
+# --- keeping the user's text safe -------------------------------------------
+
+# An extra tab stays open, so that a bug cannot quit the Vim running the tests.
+def SetupEditorTest(): string
+  const dir = h.SetupFakeCurl()
+  silent! tabonly!
+  silent! only!
+  enew!
+  tabnew
+  h.Respond(MakeIssue('Title', {type: 'doc', version: 1, content: [P('Text')]}))
+  return dir
+enddef
+
+def TeardownEditorTest(dir: string)
+  silent! tabonly!
+  silent! only!
+  enew!
+  h.TeardownFakeCurl(dir)
+enddef
+
+def g:Test_reopen_editor_keeps_text()
+  if !h.HasShell()
+    return
+  endif
+  const dir = SetupEditorTest()
+  for cmd in ['JiraEdit', 'JiraComment']
+    execute cmd 'ABC-1'
+    const win = win_getid()
+    const name = bufname()
+    setline(1, ['My text', '', 'More'])
+    b:jira.marker = cmd
+
+    # From another tab, and from another window in the same tab
+    for open in ['tabnew', 'new']
+      execute open
+      const other = win_getid()
+      execute cmd 'abc-1'
+      assert_equal(win, win_getid(), cmd .. ' after ' .. open)
+      assert_equal(name, bufname())
+      assert_equal(['My text', '', 'More'], getline(1, '$'))
+      assert_true(&modified)
+      assert_equal(cmd, get(b:jira, 'marker', ''))
+      assert_equal(1, len(win_findbuf(bufnr())))
+      assert_equal(1, len(autocmd_get({event: 'BufWriteCmd', bufnr: bufnr()})))
+      win_execute(other, 'close!')
+      win_gotoid(win)
+    endfor
+    bwipe!
+  endfor
+  TeardownEditorTest(dir)
+enddef
+
+# bufwinid() and bufnr() also match a part of a buffer name.
+def g:Test_reopen_editor_exact_key()
+  if !h.HasShell()
+    return
+  endif
+  const dir = SetupEditorTest()
+  JiraComment ABC-12
+  JiraComment ABC-1
+  assert_equal('jira://comment/ABC-1', bufname())
+  assert_equal('ABC-1', b:jira.key)
+  TeardownEditorTest(dir)
+enddef
+
+def g:Test_save_closes_only_the_editor()
+  if !h.HasShell()
+    return
+  endif
+  const dir = SetupEditorTest()
+  for editor in ['JiraEdit', 'JiraComment']
+    for cmd in ['write', 'wq', 'legacy xit', 'normal! ZZ']
+      const what = editor .. ' ' .. cmd
+      # Two other windows
+      h.Respond(MakeIssue('Title'))
+      JiraIssue ABC-1
+      new
+      wincmd p
+      execute editor
+      setline(1, 'New')
+      h.Respond(MakeIssue('Title'))
+      execute 'silent' cmd
+      h.RunTimers()
+      assert_equal(2, winnr('$'), what)
+      assert_equal(2, tabpagenr('$'), what)
+      assert_equal([], getbufinfo()->filter((_, b) => b.name =~ '^jira://\(edit\|comment\)'), what)
+      # edit: check, PUT; comment: POST; then the issue and its children
+      assert_equal(editor == 'JiraEdit' ? 4 : 3, h.RequestCount(dir), what)
+
+      # The editor is the only window in its tab
+      only!
+      execute editor 'ABC-1'
+      only
+      setline(1, 'New')
+      execute 'silent' cmd
+      h.RunTimers()
+      assert_equal(2, tabpagenr('$'), what)
+      assert_equal(1, winnr('$'), what)
+      assert_notmatch('^jira://\(edit\|comment\)', bufname(), what)
+      if tabpagenr('$') < 2
+        tabnew
+      endif
+    endfor
+  endfor
+
+  # Writing again before the editor is closed does not post twice
+  JiraComment ABC-1
+  setline(1, 'New')
+  h.Respond(MakeIssue('Title'))
+  silent write | silent write
+  assert_equal(1, h.RequestCount(dir))
+  h.RunTimers()
+  TeardownEditorTest(dir)
+enddef
+
+def g:Test_failed_save_keeps_editor()
+  if !h.HasShell()
+    return
+  endif
+  const dir = SetupEditorTest()
+  for editor in ['JiraEdit', 'JiraComment']
+    for cmd in ['write', 'wq', 'legacy xit', 'normal! ZZ']
+      const what = editor .. ' ' .. cmd
+      h.Respond(MakeIssue('Title'))
+      execute editor 'ABC-1'
+      const win = win_getid()
+      setline(1, 'My text')
+      h.Respond({errorMessages: ['No permission']}, 403)
+      execute 'silent' cmd
+      h.RunTimers()
+      assert_equal(win, win_getid(), what)
+      assert_equal('My text', getline(1), what)
+      assert_true(&modified, what)
+      if win_getid() == win
+        bwipe!
+      endif
+    endfor
+  endfor
+
+  # Also when the buffer was not modified
+  JiraComment ABC-1
+  silent wq
+  h.RunTimers()
+  assert_equal('jira://comment/ABC-1', bufname())
+  TeardownEditorTest(dir)
+enddef
+
+def g:Test_write_editor_to_other_file()
+  if !h.HasShell()
+    return
+  endif
+  const dir = SetupEditorTest()
+  const file = tempname() .. ' x.txt'
+  for editor in ['JiraEdit', 'JiraComment']
+    h.Respond(MakeIssue('Title'))
+    execute editor 'ABC-1'
+    const win = win_getid()
+    const name = bufname()
+    setline(1, ['My text', '', 'More'])
+    h.Respond(MakeIssue('Title'))
+    execute 'silent write' fnameescape(file)
+    h.RunTimers()
+    assert_equal(0, h.RequestCount(dir), editor)
+    assert_true(filereadable(file), editor)
+    assert_equal(['My text', '', 'More'], filereadable(file) ? readfile(file) : [])
+    assert_equal(win, win_getid(), editor)
+    assert_equal(name, bufname(), editor)
+    assert_true(&modified, editor)
+    if win_getid() != win
+      continue
+    endif
+
+    # An existing file needs !, as usual
+    setline(1, 'Newer')
+    try
+      execute 'silent write' fnameescape(file)
+    catch /E13:/
+    endtry
+    assert_equal('My text', readfile(file)[0])
+    execute 'silent write!' fnameescape(file)
+    assert_equal('Newer', readfile(file)[0])
+
+    # The file cannot be written: the text must not be lost, also with :wq
+    for cmd in ['write', 'wq']
+      const what = editor .. ' ' .. cmd
+      const windows = winnr('$')
+      execute 'silent' cmd fnameescape(file .. '/no/such/dir')
+      h.RunTimers()
+      assert_equal(windows, winnr('$'), what)
+      assert_equal(name, bufname(), what)
+      assert_equal('Newer', getline(1), what)
+      assert_true(&modified, what)
+      assert_equal(0, h.RequestCount(dir), what)
+    endfor
+
+    # A plain :w still goes to Jira
+    silent write
+    h.RunTimers()
+    assert_true(h.RequestCount(dir) > 0, editor)
+    delete(file)
+
+    # :saveas renames the buffer before writing; it is not sent either
+    execute editor 'ABC-1'
+    setline(1, 'My text')
+    h.Respond(MakeIssue('Title'))
+    execute 'silent saveas' fnameescape(file)
+    h.RunTimers()
+    assert_equal(0, h.RequestCount(dir), editor)
+    assert_equal('My text', readfile(file)[0], editor)
+    bwipe!
+    delete(file)
+  endfor
+  TeardownEditorTest(dir)
 enddef
