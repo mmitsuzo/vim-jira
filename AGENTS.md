@@ -86,6 +86,8 @@ being asked.
 | `test/helper.vim` | Shared test helpers (fake curl, `AssertThrows()`, ...) |
 | `test/test_*.vim` | Tests |
 | `.github/workflows/test.yml` | CI |
+| `.claude/settings.json` | Shared Claude Code settings: permissions and the test hook |
+| `.claude/hooks/run-tests.sh` | The hook: runs the tests when Claude finishes, if `.vim` files have changed |
 
 ### Design notes
 
@@ -189,6 +191,10 @@ the Vim bundled with Git for Windows in Git-Bash. There a skipped test fails
 the job too. Vim 9.0 behaves differently from later versions, so do not merge
 before all jobs pass.
 
+- In Claude Code a `Stop` hook (`.claude/hooks/run-tests.sh`) also runs the tests
+  when Claude finishes, but only if the `.vim` files differ from the last run. It
+  is not run after each edit, because the suite takes minutes in Git-Bash. `sh`
+  must be in `PATH`.
 - Tests are `def g:Test_*()` functions in `test/test_*.vim`, using Vim's
   `assert_*()` functions. `test/run.vim` sources every `test_*.vim` file.
 - Import helpers with `import './helper.vim' as h`.

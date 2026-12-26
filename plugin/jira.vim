@@ -1,5 +1,5 @@
 " jira.vim - Work with Jira from Vim
-" Entry point: defines commands and mappings only. Logic lives in autoload/.
+" Entry point: defines commands only. Logic lives in autoload/.
 "
 " This legacy-script guard must come before :vim9script so that older Vim
 " versions and Neovim (e.g. sharing a vimrc via vim-plug) skip the plugin
