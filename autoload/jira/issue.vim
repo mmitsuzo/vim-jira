@@ -346,7 +346,10 @@ export def DetailLines(issue: dict<any>, children: dict<any> = {}): list<string>
 
   const comment = get(f, 'comment', {})
   const comments = type(comment) == v:t_dict ? get(comment, 'comments', []) : []
-  extend(lines, ['', '## Comments (' .. len(comments) .. ')'])
+  # Jira returns only a part of many comments.
+  const total = type(comment) == v:t_dict ? get(comment, 'total', 0) : 0
+  extend(lines, ['', '## Comments (' .. len(comments)
+    .. (total > len(comments) ? ' of ' .. total : '') .. ')'])
   for c in comments
     extend(lines, ['', '### ' .. Name(get(c, 'author', {})) .. ' - '
       .. Date(get(c, 'created', '')), ''])

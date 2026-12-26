@@ -178,6 +178,10 @@ Markdown (filetype "markdown"): >
 	...
 	## Comments (2)
 <
+If an issue has many comments, Jira returns only a part of them. The heading
+then shows how many there are, e.g. "## Comments (100 of 250)"; see the others
+in the Jira web page.
+
 							*jira-jump*
 Press <CR> on the "Parent:" line or on a line below "Children" to jump to
 that issue in the same window. |CTRL-O| goes back. "Children" is left out if

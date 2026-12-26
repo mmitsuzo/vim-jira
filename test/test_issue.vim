@@ -327,6 +327,19 @@ def g:Test_detail_lines_missing_fields()
   assert_true(index(lines, '## Comments (0)') >= 0)
 enddef
 
+def g:Test_detail_comment_count()
+  var node = Node('A-1')
+  const comment = {author: {displayName: 'Bob'}, body: Doc(P(T('x')))}
+  for [field, expected] in [
+      [{comments: [comment, comment], total: 250}, '## Comments (2 of 250)'],
+      [{comments: [comment, comment], total: 2}, '## Comments (2)'],
+      [{comments: [comment]}, '## Comments (1)'],
+      [{comments: [], total: 0}, '## Comments (0)']]
+    node.fields.comment = field
+    assert_equal([expected], issue.DetailLines(node)->filter((_, l) => l =~ '^## Comments'))
+  endfor
+enddef
+
 # --- paging, against the fake curl -------------------------------------------
 
 def Page(keys: list<string>, token: string = ''): dict<any>
