@@ -222,6 +222,9 @@ issue and the number of hidden issues: >
 
 	ABC-3       Epic      In Progress  Bob       New login  [+2]
 <
+A row that is too long for the window is shortened, so that the number can
+always be seen.
+
 <CR>, e, c and s act on the issue shown. |:JiraIssues| starts with all folds
 open. Folds that you closed stay closed when the list is reloaded or sorted.
 

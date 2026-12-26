@@ -606,6 +606,31 @@ def g:Test_folds_stay_closed()
   h.TeardownFakeCurl(dir)
 enddef
 
+def g:Test_fold_text_fits_window()
+  h.RequireShell()
+  const dir = h.SetupFakeCurl()
+  only!
+  enew!
+  for summary in [repeat('Long ', 60), repeat('日本語', 60), 'a' .. repeat('日本語', 60)]
+    var parent = Node('A-1')
+    parent.fields.summary = summary
+    h.Respond({isLast: true, issues: [parent, Node('A-2', {key: 'A-1'})]})
+    JiraIssues project = A
+    normal! zM
+    for options in ['nonumber signcolumn=no foldcolumn=0', 'number signcolumn=yes foldcolumn=3']
+      execute 'setlocal' options
+      const width = winwidth(0) - (options =~ '^no' ? 0 : &numberwidth + 2 + 3)
+      const text = foldtextresult(4)
+      assert_match('^A-1 .*\~  \[+1\] *$', text, options)
+      assert_equal(width, strdisplaywidth(text), options)
+    endfor
+    setlocal nonumber signcolumn=auto foldcolumn=0
+  endfor
+  only!
+  enew!
+  h.TeardownFakeCurl(dir)
+enddef
+
 def g:Test_fold_options_do_not_leak()
   h.RequireShell()
   const dir = h.SetupFakeCurl()

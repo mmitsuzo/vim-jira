@@ -265,11 +265,12 @@ export def FoldLevel(line: string, next: string): string
   return has_children ? '>' .. (depth + 1) : string(depth)
 enddef
 
-# 'foldtext' of the list: the row of the parent and the number of hidden rows.
-# The spaces keep Vim from filling the line with dashes.
+# 'foldtext' of the list: the row of the parent and the number of hidden rows,
+# as wide as the text area, so that Vim does not fill the line with dashes.
 export def FoldText(): string
-  return getline(v:foldstart) .. '  [+' .. (v:foldend - v:foldstart) .. ']'
-    .. repeat(' ', winwidth(0))
+  const width = winwidth(0) - getwininfo(win_getid())[0].textoff
+  const hidden = '  [+' .. (v:foldend - v:foldstart) .. ']'
+  return Pad(Truncate(getline(v:foldstart), width - len(hidden)) .. hidden, width)
 enddef
 
 # JQL field of the list column at display column vcol of the header line
