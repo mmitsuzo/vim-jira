@@ -239,11 +239,30 @@ Write it with |:w| to save to Jira and close it; |:q!| cancels. Only fields
 you changed are sent. After saving, the list and the detail buffer are
 reloaded.
 
+							*jira-editor*
+The following applies to edit and comment buffers:
+- |:wq|, |:x| and |ZZ| save too and close only the editor, not Vim, even if
+  the editor is the last window. But |:x| and |ZZ| do not write a buffer
+  without changes: they are the same as |:q| then, which quits Vim if the
+  editor is the last window.
+- After |:hide| your text is kept; |:JiraEdit| or |:JiraComment| for the same
+  issue shows it again.
+- If 'autowrite' or 'autowriteall' is set, Vim also writes buffers by itself,
+  e.g. for |:make|. You are then asked before anything is sent to Jira; "No"
+  keeps the editor open. |:w!| does not ask (nor check for conflicts, see
+  |jira-edit-conflict|).
+- If saving fails, the editor stays open with your text, also with |:wq|.
+- ":w {file}" writes the text to {file}. Nothing is sent to Jira and the
+  editor stays open. After ":saveas {file}" the buffer is no longer an
+  editor: |:w| writes to {file}.
+- If the editor of an issue is already open, in any tab page, |:JiraEdit| and
+  |:JiraComment| jump to it and leave its text alone.
+
 How changes are detected: when the editor opens, the summary and the
 description text shown in it are remembered. On |:w| the buffer is split
 into summary (line 1) and description (after the first blank line; blank
-lines at its start and end are ignored) and compared line by line with
-what was shown. A field is sent only if it differs, so after editing only
+lines at its start and end and spaces around the summary are ignored) and
+compared line by line with what was shown. A field is sent only if it differs, so after editing only
 the summary the description is left exactly as it is in Jira.
 
 						*jira-edit-conflict*

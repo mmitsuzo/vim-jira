@@ -87,6 +87,21 @@ being asked.
 - Edit and comment buffers use `buftype=acwrite` with a `BufWriteCmd` that
   calls `SaveEditor()`. The edit buffer is laid out like a git commit
   message: summary on line 1, description from line 3.
+- `SaveEditor()` never closes the editor itself: the "q" of `:wq` would then
+  close another window or quit Vim. A 0 ms timer (`FinishEditor()`) closes it
+  and reloads the views. If saving fails the buffer must stay modified, which
+  makes `:wq` fail as well.
+- `KeepOtherWindow()` opens a tab page, not a split, which can fail with E36.
+- After saving, the text is remembered in `b:jira.sent`, so that it cannot be
+  sent twice if the editor could not be closed. Do not lock the buffer.
+- Editors use the default `bufhidden`, so `:hide` keeps the text and `:q`
+  still warns about it. `GotoEditor()` shows a hidden editor again.
+- With 'autowrite' or 'autowriteall' the user is asked before sending
+  (`AskBeforeSending()`). In `-es` mode `confirm()` returns the default, "No".
+- `BufWriteCmd` also runs for `:w file` and `:saveas file`; only a write to
+  the editor's own name (`EditorName()`) may be sent to Jira.
+- Find editors by exact name (`GotoEditor()`): `bufnr(name)` and
+  `bufwinid(name)` also match a part of a name (ABC-1 in ABC-12).
 - Searches use `POST /rest/api/3/search/jql` and follow `nextPageToken`
   (100 per page) up to `g:jira_max_results` (default 1000, 0 = no limit).
 - Other endpoints: `GET /rest/api/3/myself`, `GET|PUT /rest/api/3/issue/KEY`,
@@ -141,6 +156,7 @@ after a change and report the result.
   `input()` cannot be answered (`feedkeys()` does not work). Test the
   effects (buffers, requests sent) or a pure function instead.
 - Tests that open buffers should start and end with `only!` and `enew!`.
+- Call `h.RunTimers()` after `:w` in an editor buffer; it is closed by a timer.
 - `Test_help_tags` checks that help tags exist; add new tags to its list.
 
 ## Checklist for a change

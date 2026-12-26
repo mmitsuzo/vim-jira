@@ -450,20 +450,41 @@ def RefreshViews(key: string)
   win_gotoid(current)
 enddef
 
+def EditorName(kind: string, key: string): string
+  return 'jira://' .. kind .. '/' .. key
+enddef
+
+# Jumps to the editor of an issue if it is open in any tab, or shows it again
+# if it was hidden with unsaved text. Its text is not touched. Returns false
+# if there is none.
+def GotoEditor(kind: string, key: string): bool
+  const name = EditorName(kind, key)
+  # Not bufnr(name): it also matches a part of a name (ABC-1 in ABC-12).
+  for buf in getbufinfo()
+    if bufname(buf.bufnr) != name
+      continue
+    elseif !empty(buf.windows)
+      const here = bufwinid(buf.bufnr)
+      return win_gotoid(here != -1 ? here : buf.windows[0])
+    elseif buf.changed
+      execute 'silent keepalt sbuffer' buf.bufnr
+      return true
+    endif
+    # Closed without unsaved text: start again with the current version.
+    execute 'silent bwipeout' buf.bufnr
+  endfor
+  return false
+enddef
+
 # Opens a writable scratch buffer; :w calls SaveEditor().
-def OpenEditor(name: string, lines: list<string>, state: dict<any>, hint: string)
-  const existing = bufwinid(name)
-  if existing != -1
-    win_gotoid(existing)
-    return
-  endif
-  execute 'silent keepalt split ' .. fnameescape(name)
-  setlocal buftype=acwrite bufhidden=wipe noswapfile nobuflisted
+def OpenEditor(lines: list<string>, state: dict<any>, hint: string)
+  execute 'silent keepalt split ' .. fnameescape(EditorName(state.kind, state.key))
+  setlocal buftype=acwrite bufhidden= noswapfile nobuflisted
   setlocal filetype=markdown
   setline(1, lines)
   setlocal nomodified
   b:jira = state
-  autocmd BufWriteCmd <buffer> SaveEditor()
+  autocmd! BufWriteCmd <buffer> SaveEditor()
   redraw
   echo hint
 enddef
@@ -530,10 +551,118 @@ def CheckConflicts(state: dict<any>, fields: dict<any>)
   endif
 enddef
 
+# Shows the editor again after ":wq file" failed: Vim closes the window even
+# if BufWriteCmd could not write the file.
+def ReopenEditor(buf: number)
+  try
+    if empty(win_findbuf(buf))
+      execute 'silent keepalt sbuffer' buf
+    endif
+    setbufvar(buf, '&bufhidden', '')
+  catch /^Vim/
+    ErrorMsg('jira: your text is in hidden buffer ' .. buf .. ': ' .. v:exception)
+  endtry
+enddef
+
+# ":w file" in an editor: writes the file like Vim does, nothing is sent.
+def WriteFile(file: string)
+  const modified = &modified
+  setlocal buftype=  # else :saveas fails with E676
+  try
+    execute 'keepalt noautocmd write' .. (v:cmdbang ? '!' : '') v:cmdarg fnameescape(file)
+  catch /^Vim/
+    ErrorMsg('jira: ' .. matchstr(v:exception, 'E\d\+:.*'))
+    setlocal bufhidden=hide
+    const buf = bufnr()
+    timer_start(0, (_) => ReopenEditor(buf))
+  endtry
+  setlocal buftype=acwrite
+  # After :saveas the buffer belongs to the file, which is written now.
+  if bufname() == EditorName(b:jira.kind, b:jira.key)
+    &l:modified = modified
+  endif
+enddef
+
+# Whether buf is an editor whose text was sent, which is about to be closed.
+def IsSent(buf: number): bool
+  return has_key(getbufvar(buf, 'jira', {}), 'sent')
+enddef
+
+# If the editor is the last window of the tab page, opens another one, so that
+# closing the editor (also by the "q" of :wq) does not quit Vim. It is a tab
+# page because there may be no room for a split. Returns its window, or 0.
+def KeepOtherWindow(): number
+  const others = gettabinfo(tabpagenr())[0].windows->filter((_, w) =>
+    winbufnr(w) != bufnr() && !IsSent(winbufnr(w))
+      && getwinvar(w, '&buftype') != 'help' && !getwinvar(w, '&previewwindow'))
+  if !empty(others) || !empty(win_gettype())
+    return 0
+  endif
+  const editor = win_getid()
+  const previous = bufnr('#')
+  try
+    silent keepalt tab split
+    if previous > 0 && bufexists(previous) && !IsSent(previous)
+      execute 'silent buffer' previous
+    else
+      silent enew
+    endif
+  catch
+    # An autocommand failed. The text was sent, so this is not an error.
+  endtry
+  const other = win_getid()
+  win_gotoid(editor)
+  return other == editor ? 0 : other
+enddef
+
+# Closes an editor after its text was sent, if :wq has not done that already.
+def FinishEditor(buf: number, state: dict<any>)
+  try
+    # Text typed since then must not be lost.
+    if !getbufvar(buf, '&modified', false)
+      # :bwipeout keeps the window if there is no other listed buffer.
+      for w in win_findbuf(buf)
+        win_execute(w, 'close')
+      endfor
+      if bufexists(buf)
+        execute 'silent bwipeout' buf
+      endif
+    endif
+  catch /^Vim/
+    ErrorMsg('jira: saved, but the editor cannot be closed: ' .. v:exception)
+  endtry
+  RefreshViews(state.key)
+  echomsg 'jira: ' .. state.key .. (state.kind == 'edit' ? ' updated' : ': comment added')
+enddef
+
+# Whether to ask before sending: with these options Vim also writes buffers
+# without being told to, e.g. for :make or :next. force: ":w!" was used.
+export def AskBeforeSending(force: bool): bool
+  return !force && (&autowrite || &autowriteall)
+enddef
+
+def ConfirmSending(key: string, force: bool)
+  if AskBeforeSending(force)
+      && confirm('Send your text for ' .. key .. ' to Jira?', "&Yes\n&No", 2) != 1
+    throw 'jira: not sent, your text is kept'
+  endif
+enddef
+
+# BufWriteCmd of the editors.
 def SaveEditor()
   const state = b:jira
+  # The name is compared with the one the editor was opened with, because
+  # :saveas renames the buffer before writing.
+  if expand('<afile>') != EditorName(state.kind, state.key)
+    WriteFile(expand('<afile>'))
+    return
+  endif
   const lines = getline(1, '$')
-  const force = v:cmdbang
+  if IsSent(bufnr()) && state.sent == lines
+    setlocal nomodified
+    return  # never send the same text twice
+  endif
+  const force = v:cmdbang == 1
   try
     if state.kind == 'edit'
       const edited = ParseEditLines(lines)
@@ -543,9 +672,18 @@ def SaveEditor()
       const fields = ChangedFields(state, edited)
       if empty(fields)
         setlocal nomodified
+        const editor = win_getid()
+        const other = KeepOtherWindow()
+        timer_start(0, (_) => {
+          # Needed only if :wq has closed the editor
+          if other != 0 && win_id2tabwin(editor)[0] != 0
+            win_execute(other, 'close')
+          endif
+        })
         echo 'jira: no changes'
         return
       endif
+      ConfirmSending(state.key, force)
       if !force
         CheckConflicts(state, fields)
       endif
@@ -555,34 +693,40 @@ def SaveEditor()
       if body == null
         throw 'jira: empty comment, not posted'
       endif
+      ConfirmSending(state.key, force)
       jira.Api('POST', '/rest/api/3/issue/' .. state.key .. '/comment',
         json_encode({body: body}))
     endif
   catch /^jira:/
     ErrorMsg(v:exception)
+    # A buffer that is still modified makes :wq fail and stay open.
+    setlocal modified
     return
   endtry
+  state.sent = lines
   setlocal nomodified
-  Close()
-  RefreshViews(state.key)
-  echomsg 'jira: ' .. state.key .. (state.kind == 'edit' ? ' updated' : ': comment added')
+  KeepOtherWindow()
+  # Not closed here: the "q" of :wq would then close another window.
+  const buf = bufnr()
+  timer_start(0, (_) => FinishEditor(buf, state))
 enddef
 
 # :JiraEdit [key] - edit summary and description.
 export def Edit(arg: string = '')
   try
     const key = ContextKey(arg)
-    if !jira.EnsureCredentials()
+    if GotoEditor('edit', key) || !jira.EnsureCredentials()
       return
     endif
     const f = get(Fetch(key), 'fields', {})
-    const summary = Str(get(f, 'summary', ''))
-    const description = adf.ToLines(get(f, 'description', {}))
+    const lines = [Str(get(f, 'summary', '')), '']
+      + adf.ToLines(get(f, 'description', {}))
+    # summary, description: parsed like the edited text will be, so that text
+    # that was not edited is never seen as changed.
     # original: the values as Jira returned them, for the conflict check.
-    OpenEditor('jira://edit/' .. key, [summary, ''] + description,
-      {kind: 'edit', key: key, summary: summary, description: description,
+    OpenEditor(lines, ParseEditLines(lines)->extend({kind: 'edit', key: key,
         original: {summary: get(f, 'summary', null),
-          description: get(f, 'description', null)}},
+          description: get(f, 'description', null)}}),
       'Line 1: summary, from line 3: description. :w saves, :q! cancels')
   catch /^jira:/
     ErrorMsg(v:exception)
@@ -593,10 +737,10 @@ enddef
 export def Comment(arg: string = '')
   try
     const key = ContextKey(arg)
-    if !jira.EnsureCredentials()
+    if GotoEditor('comment', key) || !jira.EnsureCredentials()
       return
     endif
-    OpenEditor('jira://comment/' .. key, [], {kind: 'comment', key: key},
+    OpenEditor([], {kind: 'comment', key: key},
       'Write a comment on ' .. key .. '. :w posts, :q! cancels')
   catch /^jira:/
     ErrorMsg(v:exception)
