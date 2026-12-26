@@ -154,6 +154,12 @@ after a change and report the result.
    `README.md` and `doc/jira.txt` (`:help jira-install-vim-plug`).
 6. Keep this file up to date when requirements or design decisions change.
 
+## Commits
+
+- AI agents end every commit message they write with a `Co-Authored-By:`
+  trailer naming the model used, after a blank line, e.g.
+  `Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>`.
+
 ## Security
 
 - Never commit API tokens, emails of real accounts or site URLs other than
