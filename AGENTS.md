@@ -118,6 +118,10 @@ being asked.
 - Vim9 script (`vim9script`) everywhere except the legacy guard at the top
   of `plugin/jira.vim`. 2-space indent, LF line endings (`.editorconfig`,
   `.gitattributes`).
+- Vim 9.0.0000 needs some care inside `def` functions. No `throw` at the end
+  of a function with a return type (E1027), no comment on the same line after
+  a bare `return` (E1096), and no `if !has(...) && !has(...)`, which it
+  evaluates wrongly. Later versions accept all of these, so only CI finds them.
 - `plugin/` only defines commands; logic lives in `autoload/` and is
   loaded with `import autoload`.
 - Errors are thrown as strings starting with `jira:`, e.g.
