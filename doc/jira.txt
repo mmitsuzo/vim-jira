@@ -178,6 +178,10 @@ Markdown (filetype "markdown"): >
 	...
 	## Comments (2)
 <
+If an issue has many comments, Jira returns only a part of them. The heading
+then shows how many there are, e.g. "## Comments (100 of 250)"; see the others
+in the Jira web page.
+
 							*jira-jump*
 Press <CR> on the "Parent:" line or on a line below "Children" to jump to
 that issue in the same window. |CTRL-O| goes back. "Children" is left out if
@@ -283,8 +287,9 @@ How changes are detected: when the editor opens, the summary and the
 description text shown in it are remembered. On |:w| the buffer is split
 into summary (line 1) and description (after the first blank line; blank
 lines at its start and end and spaces around the summary are ignored) and
-compared line by line with what was shown. A field is sent only if it differs, so after editing only
-the summary the description is left exactly as it is in Jira.
+compared line by line with what was shown. A field is sent only if it
+differs, so after editing only the summary the description is left exactly as
+it is in Jira.
 
 						*jira-edit-conflict*
 Before saving, the fields you changed are fetched again and compared with
@@ -303,11 +308,19 @@ Document Format). They are shown as Markdown-like text, and the following
 is converted back when you save: paragraphs (single line breaks are kept),
 "#" headings, "-" / "1." lists (nested by indentation), ``` code blocks,
 "> " quotes and "---" rules. Anything else, e.g. **bold**, links, tables,
-mentions or attachments, is saved as plain text. So:
+mentions, task lists ("- [x] done", "- [ ] to do") or attachments, is saved as
+plain text. So:
 
 - Editing only the summary never touches the description.
 - If you change the description, its formatting is simplified to the
   list above. Use the Jira web page for richly formatted descriptions.
+
+							*jira-edit-loss*
+If the description in Jira contains anything that would be lost, saving a
+changed description is refused. Your text is kept, and the error says what
+would be lost, e.g. "images or attachments, tables". |:w!| saves anyway. If
+someone else has changed the description as well, you are told about that
+first, see |jira-edit-conflict|.
 
 |:JiraComment| (or "c") opens an empty buffer; |:w| posts it as a new comment
 using the same text format.
@@ -424,6 +437,15 @@ g:jira_curl						*g:jira_curl*
 
 "... changed in Jira since you opened this editor" ~
 	Someone else changed the same field; see |jira-edit-conflict|.
+
+"The description in Jira contains ..., which would be lost" ~
+	Your text cannot replace all of it; see |jira-edit-loss|.
+
+"the comment may have been posted" ~
+	The connection failed after the comment was sent, e.g. because of a
+	timeout (see |g:jira_timeout|), so it is not known whether Jira has
+	saved it. Look at the issue first (|:JiraIssue|). If the comment is
+	there, close the editor with |:q!|; if not, save again with |:w|.
 
 "HTTP 403" or "HTTP 400" when saving ~
 	You may lack permission to edit the issue, or the field cannot be

@@ -52,6 +52,14 @@ being asked.
   (`issue.Conflicts()`). On a conflict nothing is saved and the user's text
   is kept; `:w!` overwrites. Changes to fields that are not being saved do
   not block the save.
+- A changed description is not saved if the original contains anything that
+  `adf.FromLines()` cannot restore (`adf.Lost()`); the error names it and `:w!`
+  saves anyway. That `:w!` still checks for conflicts, unless the user has
+  been told about one. When `FromLines()` learns a new node type, add it to
+  `RESTORED` and `Shape()`.
+- If curl fails when a comment may already have reached Jira
+  (`jira.MayBeSent()`), the error says so, because saving again could post it
+  twice.
 - Empty summaries and empty comments are refused.
 
 ## Layout
@@ -139,6 +147,8 @@ being asked.
   of a function with a return type (E1027), no comment on the same line after
   a bare `return` (E1096), and no `if !has(...) && !has(...)`, which it
   evaluates wrongly. Later versions accept all of these, so only CI finds them.
+- Do not change a list taken from a `const` dict (e.g. with `+=`): some Vim
+  versions fail with E741. Build a new list instead.
 - `plugin/` only defines commands; logic lives in `autoload/` and is
   loaded with `import autoload`.
 - Errors are thrown as strings starting with `jira:`, e.g.
@@ -176,7 +186,7 @@ before all jobs pass.
   shell-script fake curl as `g:jira_curl` with dummy credentials.
   `h.Respond(body, status)` sets the response for all requests;
   `h.RespondSequence([...])` sets the responses of the next requests in
-  order, `h.RespondStatus(n, status)` the status of request n; `h.LastConfig(dir, n)` returns the curl config of request n
+  order, `h.RespondStatus(n, status)` the status of request n, `h.RespondExit(code, message)` makes curl fail; `h.LastConfig(dir, n)` returns the curl config of request n
   (method, URL, body); `h.RequestCount(dir)` counts requests. Start such
   tests with `h.RequireShell()`, which skips them on native Windows Vim, and
   finish with `h.TeardownFakeCurl(dir)`.

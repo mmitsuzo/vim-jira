@@ -96,6 +96,25 @@ def g:Test_parse_output()
   assert_equal(0, jira.ParseOutput('garbage').status)
 enddef
 
+def g:Test_may_be_sent()
+  # The messages are those of curl 8.23
+  for [exit, message, expected] in [
+      [28, 'Operation timed out after 30001 milliseconds with 0 bytes received', true],
+      [52, 'Empty reply from server', true],
+      [56, 'Recv failure: Connection was reset', true],
+      [28, 'Connection timed out after 30001 milliseconds', false],
+      [28, 'Resolving timed out after 30001 milliseconds', false],
+      [28, 'Failed to connect to x port 443 after 21000 ms: Timeout was reached', false],
+      [6, 'Could not resolve host: x', false],
+      [7, 'Failed to connect to x:443 after 0 ms: Could not connect to server', false],
+      [60, 'SSL certificate problem', false]]
+    assert_equal(expected, jira.MayBeSent(
+      printf('jira: curl failed (exit %d): curl: (%d) %s', exit, exit, message)), message)
+  endfor
+  assert_false(jira.MayBeSent('jira: curl failed (exit 127): sh: curl: command not found'))
+  assert_false(jira.MayBeSent('jira: HTTP 400: Bad'))
+enddef
+
 # --- login against a fake curl (Unix-like shells, incl. Git-Bash) ---------
 
 def g:Test_login_with_fake_curl()
@@ -122,6 +141,32 @@ def g:Test_login_with_fake_curl()
   h.Respond({errorMessages: ['Site is down']}, 503)
   AssertThrows(() => jira.Authenticate(), 'Site is down')
 
+  h.TeardownFakeCurl(dir)
+enddef
+
+def g:Test_error_messages()
+  h.RequireShell()
+  const dir = h.SetupFakeCurl()
+  const field = {resolution: 'Resolution is required.'}
+  for [body, expected] in [
+      [{errorMessages: [], errors: field}, 'resolution: Resolution is required.'],
+      [{errors: {b: 'Two', a: 'One'}}, 'a: One; b: Two'],
+      [{errorMessages: ['Bad', 'Worse'], errors: field},
+        'Bad; Worse; resolution: Resolution is required.'],
+      [{errorMessages: ['Bad'], errors: {}}, 'Bad'],
+      [{errorMessages: null, errors: null, message: 'Other'}, 'Other'],
+      # Unknown formats are shown as they are
+      [{errors: ['x']}, '{"errors":["x"]}'],
+    ]
+    h.Respond(body, 400)
+    var message = ''
+    try
+      jira.Api('GET', '/x')
+    catch
+      message = v:exception
+    endtry
+    assert_equal('jira: HTTP 400: ' .. expected, message)
+  endfor
   h.TeardownFakeCurl(dir)
 enddef
 
@@ -182,6 +227,13 @@ def g:Test_all_functions_compile()
   delete(tmp)
 enddef
 
+def g:Test_help_line_width()
+  # Except examples and tables (indented with a tab) and headings with a tag
+  for line in readfile(globpath(&runtimepath, 'doc/jira.txt', 0, 1)[0])
+    assert_true(line =~ '^\t\|\*\S\+\*$' || strdisplaywidth(line) <= 78, line)
+  endfor
+enddef
+
 def g:Test_help_tags()
   # Every *tag* in the help file must be unique and :helptags must succeed.
   const root = fnamemodify(globpath(&runtimepath, 'doc/jira.txt', 0, 1)[0], ':h')
@@ -198,7 +250,7 @@ def g:Test_help_tags()
       'g:jira_default_jql', 'g:jira_max_results', 'jira-edit',
       ':JiraEdit', ':JiraComment', ':JiraTransition', 'jira-edit-conflict',
       'jira-sort', 'jira-hierarchy', 'jira-jump', 'jira-editor',
-      'jira-folding']
+      'jira-folding', 'jira-edit-loss']
     assert_true(index(tags, tag) >= 0, tag)
   endfor
   delete(tmp, 'rf')

@@ -49,6 +49,53 @@ def g:Test_adf_round_trip()
     content: [{type: 'text', text: "ls\n\npwd"}]}, doc.content[4])
 enddef
 
+def Doc(...blocks: list<any>): dict<any>
+  return {type: 'doc', version: 1, content: blocks}
+enddef
+
+def g:Test_adf_lost_nothing()
+  assert_equal([], adf.Lost(null))
+  assert_equal([], adf.Lost(Doc()))
+  assert_equal([], adf.Lost(adf.FromLines([
+    '### Title', '', 'Some text', 'second line', '', '- one', '  - nested', '- two', '',
+    '3. three', '4. four', '', '```sh', 'ls', '', '  pwd', '```', '', '> quoted', '',
+    '---', '', 'end'])))
+  # Differences that cannot be seen
+  const text = {type: 'text', text: 'a'}
+  assert_equal([], adf.Lost(Doc(
+    {type: 'paragraph', attrs: {localId: 'x'}, content: [text, text, {type: 'hardBreak'}]},
+    {type: 'paragraph'},
+    {type: 'orderedList', content: [{type: 'listItem', content: [P('b')]}]},
+    {type: 'codeBlock', attrs: {}, content: [text]},
+    {type: 'paragraph', content: []})))
+enddef
+
+def g:Test_adf_lost_content()
+  def Marked(...marks: list<string>): dict<any>
+    return {type: 'text', text: 'a', marks: marks->mapnew((_, m) => ({type: m}))}
+  enddef
+  const cell = {type: 'tableCell', content: [
+    {type: 'paragraph', content: [{type: 'mention', attrs: {text: '@Bob'}}]}]}
+  assert_equal(['mentions', 'tables'],
+    adf.Lost(Doc(P('x'), {type: 'table', content: [{type: 'tableRow', content: [cell, cell]}]})))
+  assert_equal(['images or attachments'],
+    adf.Lost(Doc({type: 'mediaSingle', content: [{type: 'media'}]})))
+  assert_equal(['bold', 'inline code', 'links'],
+    adf.Lost(Doc({type: 'paragraph', content: [Marked('strong', 'link'), Marked('code')]})))
+  assert_equal(['task lists'],
+    adf.Lost(Doc({type: 'taskList', content: [{type: 'taskItem'}]})))
+  # Inside a list, and a type that is not known
+  assert_equal(['newThing'], adf.Lost(Doc({type: 'bulletList', content: [
+    {type: 'listItem', content: [P('a'), {type: 'newThing'}]}]})))
+  # Known types that do not survive the conversion to text and back
+  for block in [
+      {type: 'heading', attrs: {level: 6}, content: [{type: 'text', text: 'a'}]},
+      P('- not a list'),
+      {type: 'bulletList', content: [{type: 'listItem', content: [P('a'), P('b')]}]}]
+    assert_equal(['some of the layout'], adf.Lost(Doc(block)), string(block))
+  endfor
+enddef
+
 # --- edit buffer parsing ----------------------------------------------------
 
 def g:Test_parse_edit_lines()
@@ -231,6 +278,78 @@ def g:Test_edit_conflict()
   h.TeardownFakeCurl(dir)
 enddef
 
+def g:Test_refuse_to_lose_content()
+  h.RequireShell()
+  const dir = h.SetupFakeCurl()
+  only!
+  enew!
+  const rich = Doc(P('Text'), {type: 'mediaSingle', content: [{type: 'media'}]},
+    {type: 'table', content: []})
+  const other = Doc(P('Changed by someone'))
+  const lost = 'images or attachments, tables'
+
+  # Editing only the summary is not affected
+  h.Respond(MakeIssue('Title', rich))
+  JiraEdit ABC-1
+  setline(1, 'New')
+  h.Respond(MakeIssue('Title', rich))
+  silent write
+  h.RunTimers()
+  assert_equal('', bufname())
+  assert_match('request = "PUT"', join(h.LastConfig(dir, 2)))
+
+  # A changed description is refused, and what would be lost is named
+  JiraEdit ABC-1
+  setline(3, 'My text')
+  h.Respond(MakeIssue('Title', rich))
+  var output = execute('write')
+  h.RunTimers()
+  assert_match('contains ' .. lost .. '.*:w! saves anyway', output)
+  assert_equal(1, h.RequestCount(dir))
+  assert_equal('jira://edit/ABC-1', bufname())
+  assert_equal('My text', getline(3))
+  assert_true(&modified)
+
+  # ":w!" accepts the loss, but a new conflict is reported first
+  h.Respond(MakeIssue('Title', other))
+  output = execute('write!')
+  h.RunTimers()
+  assert_match('description changed in Jira.*:w! overwrites (and loses ' .. lost, output)
+  assert_equal(1, h.RequestCount(dir))
+  assert_true(&modified)
+  h.Respond(MakeIssue('Title', other))
+  silent write!
+  h.RunTimers()
+  assert_match('request = "PUT"', join(h.LastConfig(dir, 1)))
+  assert_equal('', bufname())
+
+  # ":w!" without a conflict saves
+  h.Respond(MakeIssue('Title', rich))
+  JiraEdit ABC-1
+  setline(3, 'My text')
+  silent write
+  h.Respond(MakeIssue('Title', rich))
+  silent write!
+  h.RunTimers()
+  assert_match('request = "GET"', join(h.LastConfig(dir, 1)))
+  assert_match('request = "PUT"', join(h.LastConfig(dir, 2)))
+  assert_equal('', bufname())
+
+  # Both at once: the conflict is reported, with what would be lost
+  h.Respond(MakeIssue('Title', rich))
+  JiraEdit ABC-1
+  setline(3, 'My text')
+  h.Respond(MakeIssue('Title', other))
+  output = execute('write')
+  assert_match('description changed in Jira.*:w! overwrites (and loses ' .. lost, output)
+  assert_equal(1, h.RequestCount(dir))
+  bwipe!
+
+  only!
+  enew!
+  h.TeardownFakeCurl(dir)
+enddef
+
 def g:Test_add_comment()
   h.RequireShell()
   const dir = h.SetupFakeCurl()
@@ -264,6 +383,46 @@ def g:Test_add_comment()
   assert_equal(1, winnr('$'))
   assert_equal(2, h.RequestCount(dir))
 
+  only!
+  enew!
+  h.TeardownFakeCurl(dir)
+enddef
+
+def g:Test_comment_may_have_been_posted()
+  h.RequireShell()
+  const dir = h.SetupFakeCurl()
+  only!
+  enew!
+  const timeout = 'curl: (28) Operation timed out after 30001 milliseconds with 0 bytes received'
+  JiraComment ABC-1
+  setline(1, 'My text')
+  for [code, message, expected] in [[28, timeout, true],
+      [6, 'curl: (6) Could not resolve host: x', false]]
+    h.RespondExit(code, message)
+    const output = execute('write')
+    h.RunTimers()
+    assert_match('\V' .. message, output)
+    assert_equal(expected, output =~ 'may have been posted.*check ABC-1.*before saving again', message)
+    assert_equal('jira://comment/ABC-1', bufname())
+    assert_equal('My text', getline(1))
+    assert_true(&modified)
+  endfor
+
+  # The user can still save again
+  h.Respond({id: '1'})
+  silent write
+  h.RunTimers()
+  assert_equal(1, h.RequestCount(dir))
+  assert_equal('', bufname())
+
+  # Saving an edit twice does no harm
+  h.Respond(MakeIssue('Title'))
+  JiraEdit ABC-1
+  setline(1, 'New')
+  h.RespondExit(28, timeout)
+  assert_notmatch('posted', execute('write!'))
+  assert_true(&modified)
+  bwipe!
   only!
   enew!
   h.TeardownFakeCurl(dir)
@@ -526,7 +685,7 @@ enddef
 def g:Test_unedited_fields_are_not_sent()
   h.RequireShell()
   const dir = SetupEditorTest()
-  const text = {type: 'text', text: 'Text', marks: [{type: 'strong'}]}
+  const text = {type: 'text', text: 'Text'}
   const br = {type: 'hardBreak'}
   for [summary, inline] in [['Title', [br, text]], [' Title', [text, br]],
       ['Title  ', [br, br, text, br, br]]]

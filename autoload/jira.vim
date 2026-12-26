@@ -153,6 +153,18 @@ export def Request(method: string, path: string, body: string = ''): dict<any>
   return res
 enddef
 
+# Exit codes of curl for failures before the request is sent: usage, URL, DNS,
+# connection and TLS errors. 126 and 127: the shell could not run curl.
+const NOT_SENT = [1, 2, 3, 5, 6, 7, 35, 51, 58, 59, 60, 77, 83, 90, 91, 126, 127]
+
+# Whether Jira may have received the request although Request() threw error.
+export def MayBeSent(error: string): bool
+  const code = matchstr(error, '^jira: curl failed (exit \zs\d\+')
+  return !empty(code) && index(NOT_SENT, str2nr(code)) < 0
+    # A timeout (28) can also happen while connecting.
+    && error !~ '(28) \%(Resolving\|Connection\|SSL connection\|Failed to connect\)'
+enddef
+
 # Like Request(), but returns the decoded JSON and throws on a non-2xx
 # status with Jira's error message.
 export def Api(method: string, path: string, body: string = ''): any
@@ -172,7 +184,11 @@ enddef
 def ErrorMessage(res: dict<any>): string
   const json = res.json
   if type(json) == v:t_dict
-    const msgs = get(json, 'errorMessages', [])
+    # Messages by field, e.g. {"resolution": "Resolution is required."}
+    const errors = get(json, 'errors', {})
+    const by_field = type(errors) != v:t_dict ? []
+      : keys(errors)->sort()->mapnew((_, field) => printf('%s: %s', field, errors[field]))
+    const msgs = (get(json, 'errorMessages', []) ?? []) + by_field
     if !empty(msgs)
       return join(msgs, '; ')
     endif

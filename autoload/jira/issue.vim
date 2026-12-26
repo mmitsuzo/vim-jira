@@ -346,7 +346,10 @@ export def DetailLines(issue: dict<any>, children: dict<any> = {}): list<string>
 
   const comment = get(f, 'comment', {})
   const comments = type(comment) == v:t_dict ? get(comment, 'comments', []) : []
-  extend(lines, ['', '## Comments (' .. len(comments) .. ')'])
+  # Jira returns only a part of many comments.
+  const total = type(comment) == v:t_dict ? get(comment, 'total', 0) : 0
+  extend(lines, ['', '## Comments (' .. len(comments)
+    .. (total > len(comments) ? ' of ' .. total : '') .. ')'])
   for c in comments
     extend(lines, ['', '### ' .. Name(get(c, 'author', {})) .. ' - '
       .. Date(get(c, 'created', '')), ''])
@@ -756,14 +759,17 @@ export def Conflicts(original: dict<any>, current: dict<any>, fields: dict<any>)
     !Same(get(original, name, null), get(current, name, null)))
 enddef
 
-def CheckConflicts(state: dict<any>, fields: dict<any>)
+# lost: what ":w!" would lose, see adf.Lost().
+def CheckConflicts(state: dict<any>, fields: dict<any>, lost: list<string>)
   const current = get(jira.Api('GET', '/rest/api/3/issue/' .. state.key
     .. '?fields=' .. join(keys(fields)->sort(), ',')), 'fields', {})
   const conflicts = Conflicts(state.original, current, fields)
   if !empty(conflicts)
+    state.loss_refused = false
     throw 'jira: ' .. state.key .. ' ' .. join(conflicts, ' and ')
       .. ' changed in Jira since you opened this editor. Your text is kept.'
-      .. ' :w! overwrites, or :q! and press e to start from the current version'
+      .. ' :w! overwrites' .. (empty(lost) ? '' : ' (and loses ' .. join(lost, ', ') .. ')')
+      .. ', or :q! and press e to start from the current version'
   endif
 enddef
 
@@ -901,8 +907,16 @@ def SaveEditor()
         return
       endif
       ConfirmSending(state.key, force)
-      if !force
-        CheckConflicts(state, fields)
+      const lost = has_key(fields, 'description') ? adf.Lost(state.original.description) : []
+      # ":w!" after the message below accepts the loss, but not a conflict that
+      # the user has not been told about.
+      if !force || get(state, 'loss_refused', false)
+        CheckConflicts(state, fields, lost)
+      endif
+      if !force && !empty(lost)
+        state.loss_refused = true
+        throw 'jira: not saved, your text is kept. The description in Jira contains '
+          .. join(lost, ', ') .. ', which would be lost. :w! saves anyway'
       endif
       jira.Api('PUT', '/rest/api/3/issue/' .. state.key, json_encode({fields: fields}))
     else
@@ -911,8 +925,15 @@ def SaveEditor()
         throw 'jira: empty comment, not posted'
       endif
       ConfirmSending(state.key, force)
-      jira.Api('POST', '/rest/api/3/issue/' .. state.key .. '/comment',
-        json_encode({body: body}))
+      try
+        jira.Api('POST', '/rest/api/3/issue/' .. state.key .. '/comment',
+          json_encode({body: body}))
+      catch /^jira: curl failed/
+        throw !jira.MayBeSent(v:exception) ? v:exception
+          : 'jira: the comment may have been posted: check ' .. state.key
+            .. ' in Jira before saving again, or it is posted twice. Your text is kept. '
+            .. substitute(v:exception, '^jira: ', '', '')
+      endtry
     endif
   catch /^jira:/
     ErrorMsg(v:exception)
