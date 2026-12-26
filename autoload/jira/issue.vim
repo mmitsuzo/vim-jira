@@ -658,8 +658,9 @@ def SaveEditor()
   endif
   const lines = getline(1, '$')
   if IsSent(bufnr()) && state.sent == lines
+    # Never send the same text twice.
     setlocal nomodified
-    return  # never send the same text twice
+    return
   endif
   const force = v:cmdbang == 1
   try
