@@ -20,10 +20,13 @@ export def ClearCredentials()
   silent JiraLogout
 enddef
 
+# Not inside the function: Vim 9.0.0000 gets "if !has() && !has()" wrong there.
+const has_shell = has('unix') || has('win32unix')
+
 # Skips the calling test if there is no Unix-like shell (Linux, macOS,
 # Git-Bash, Cygwin). The fake curl is a shell script.
 export def RequireShell()
-  if !has('unix') && !has('win32unix')
+  if !has_shell
     throw 'SKIP: needs a Unix-like shell'
   endif
 enddef
