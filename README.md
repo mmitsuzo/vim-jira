@@ -150,3 +150,7 @@ Run the tests (works in Git-Bash too):
 ```sh
 vim -Nu NONE -i NONE -es -S test/run.vim
 ```
+
+## Acknowledgements
+
+This plugin was developed with the assistance of Claude Code.
