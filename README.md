@@ -133,7 +133,7 @@ Layout:
 
 | Path | Purpose |
 |------|---------|
-| `plugin/jira.vim` | Load guard, commands, mappings |
+| `plugin/jira.vim` | Load guard, commands |
 | `autoload/jira.vim` | Settings, credentials, HTTP via curl (lazy-loaded) |
 | `autoload/jira/issue.vim` | Issue list, detail and edit buffers; updates |
 | `autoload/jira/adf.vim` | Atlassian Document Format ↔ text |
