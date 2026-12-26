@@ -653,6 +653,123 @@ def g:Test_reload_with_other_foldmethod()
   h.TeardownFakeCurl(dir)
 enddef
 
+def g:Test_cursor_stays_on_issue()
+  h.RequireShell()
+  const dir = h.SetupFakeCurl()
+  only!
+  enew!
+  # A-5, A-6, A-1, A-2, A-3, A-4
+  const moved = {isLast: true, issues: TREE.issues[4 :] + TREE.issues[: 3]}
+  h.Respond(TREE)
+  JiraIssues project = A
+
+  # Three windows, one of them in another tab page
+  cursor(5, 4)
+  var windows = {[win_getid()]: 'A-2'}
+  split
+  cursor(8, 1)
+  windows[win_getid()] = 'A-5'
+  const current = win_getid()
+  tab split
+  cursor(9, 3)
+  windows[win_getid()] = 'A-6'
+  win_gotoid(current)
+  def Check(what: string)
+    assert_equal(current, win_getid(), what)
+    for [w, key] in items(windows)
+      win_gotoid(str2nr(w))
+      assert_equal(key, matchstr(getline('.'), '\S\+'), what)
+      assert_equal({'A-2': 4, 'A-5': 1, 'A-6': 3}[key], col('.'), what)
+    endfor
+    win_gotoid(current)
+  enddef
+  h.Respond(moved)
+  normal r
+  Check('r')
+
+  h.Respond(extend({transitions: [{id: '1', name: 'Done'}]}, TREE))
+  silent JiraTransition Done
+  Check('status')
+
+  JiraComment
+  setline(1, 'Text')
+  h.Respond(moved)
+  silent write
+  h.RunTimers()
+  Check('comment')
+
+  h.Respond({key: 'A-5', fields: {summary: 'x'}})
+  JiraEdit
+  setline(1, 'New')
+  h.Respond(TREE)
+  silent write!
+  h.RunTimers()
+  Check('edit')
+
+  # Sorting keeps line and column instead
+  h.Respond(moved)
+  cursor(8, 2)
+  normal o
+  assert_equal([8, 2], [line('.'), col('.')])
+  assert_match('ORDER BY key ASC$', getline(1))
+  normal o
+  assert_equal([8, 2], [line('.'), col('.')])
+  assert_match('ORDER BY key DESC$', getline(1))
+  tabonly
+  only
+
+  # In a closed fold: the issue whose row is shown; the fold stays closed
+  h.Respond(TREE)
+  JiraIssues project = A
+  :4foldclose
+  cursor(6, 1)
+  h.Respond(moved)
+  normal r
+  assert_equal(6, line('.'))
+  assert_equal(6, foldclosed('.'))
+  assert_equal(['A-5', 'A-6', 'A-1'], VisibleKeys())
+
+  # The issue got a parent whose fold is closed
+  cursor(5, 1)
+  h.Respond({isLast: true, issues: TREE.issues[: 4] + [Node('A-6', {key: 'A-1'})]})
+  normal r
+  assert_equal('A-6', matchstr(getline('.'), '\S\+'))
+  assert_equal(-1, foldclosed('.'))
+  only!
+  enew!
+  h.TeardownFakeCurl(dir)
+enddef
+
+def g:Test_issue_no_longer_in_list()
+  h.RequireShell()
+  const dir = h.SetupFakeCurl()
+  only!
+  enew!
+  h.Respond(TREE)
+  JiraIssues project = A
+  cursor(3, 1)
+  assert_notmatch('no longer', execute('normal r'))
+  cursor(5, 1)
+  assert_notmatch('no longer', execute('normal r'))
+
+  # A-2 and A-3 are gone: same line, and a message
+  h.Respond({isLast: true, issues: TREE.issues[: 0] + TREE.issues[3 :]})
+  assert_match('jira: A-2 no longer in the list', execute('normal r'))
+  assert_equal(5, line('.'))
+
+  # A-4 is gone after its status was changed; two windows, one message
+  split
+  h.Respond({isLast: true, issues: TREE.issues[: 0] + TREE.issues[4 :],
+    transitions: [{id: '1', name: 'Done'}]})
+  const output = execute('JiraTransition Done')
+  assert_match('jira: A-4 -> Done; no longer in the list', output)
+  assert_equal(1, count(output, 'no longer'))
+  assert_equal(5, line('.'))
+  only!
+  enew!
+  h.TeardownFakeCurl(dir)
+enddef
+
 def g:Test_fold_options_do_not_leak()
   h.RequireShell()
   const dir = h.SetupFakeCurl()

@@ -115,8 +115,11 @@ being asked.
 - The tree is folded with `foldexpr` (`FoldLevel()`, based on the
   indentation). The fold options are window-local: set them only with
   `setlocal` / `&l:` in `SetFoldOptions()`. Do not set 'fillchars' there: Vim
-  9.0.0000 changes it for other windows too. A reload fills the buffer again,
-  so `ShowList()` remembers the closed folds of each window by issue key.
+  9.0.0000 changes it for other windows too.
+- A reload fills the buffer again, so `ShowList()` remembers the closed folds
+  and the cursor of each window by issue key (`TakeView()`, `RestoreView()`).
+  Never restore only the line number: the order can change, and the next `s`,
+  `e` or `c` would act on another issue. Only sorting keeps the line.
 - Ancestors are fetched with `POST /rest/api/3/issue/bulkfetch`, at most 100
   keys per request. It leaves out unknown and hidden issues, returns them in
   id order, and returns a moved issue with its new key.

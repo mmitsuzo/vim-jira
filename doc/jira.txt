@@ -195,7 +195,10 @@ Mappings in both buffers:				*jira-mappings*
 	s	change the status		|:JiraTransition|
 	r	reload from Jira
 	q	close the window
-In the list, e, c and s act on the issue under the cursor.
+In the list, e, c and s act on the issue under the cursor. The cursor stays on
+that issue when the list is reloaded, even if the order changes. If the issue
+no longer matches the search, the cursor stays on the same line and a message
+says that the issue is no longer in the list.
 
 Hierarchy						*jira-hierarchy*
 

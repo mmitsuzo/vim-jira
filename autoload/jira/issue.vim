@@ -450,9 +450,42 @@ def SetClosedFolds(closed: list<string>)
   endfor
 enddef
 
-# keep_folds: the current buffer is the list; closed folds stay closed.
-def ShowList(opencmd: string, jql: string, keep_folds: bool = false): bool
+# Cursor and closed folds of the current window, for RestoreView(). In a closed
+# fold the cursor is on the row that is shown.
+def TakeView(): dict<any>
+  const key = KeyUnderCursor()
+  var pos = getcurpos()
+  if foldclosed('.') > 0
+    pos[1] = foldclosed('.')
+  endif
+  return {key: key, pos: pos, closed: TakeClosedFolds()}
+enddef
+
+# Puts the cursor on the issue it was on, or on the same line if by_key is
+# false or the issue is gone. Returns the key of an issue that is gone, or ''.
+def RestoreView(view: dict<any>, by_key: bool): string
+  SetClosedFolds(view.closed)
+  const index = by_key && !empty(view.key)
+    ? getline(1, '$')->map((_, line) => KeyOf(line))->index(view.key) : -1
+  var pos = copy(view.pos)
+  if index >= 0
+    pos[1] = index + 1
+  endif
+  setpos('.', pos)
+  # The issue may have moved into a closed fold.
+  while index >= 0 && foldclosed('.') > 0 && foldclosed('.') < line('.')
+    foldopen
+  endwhile
+  return by_key && index < 0 ? view.key : ''
+enddef
+
+# keep: what each window keeps when the current buffer is the list already:
+# '' = nothing (a new search), 'line' = closed folds and the cursor line,
+# 'issue' = closed folds and the issue under the cursor.
+# Returns the keys of issues under a cursor that are no longer in the list.
+def ShowList(opencmd: string, jql: string, keep: string = ''): list<string>
   echo 'jira: searching...'
+  var gone: list<string> = []
   var error = ''
   try
     var result = Search(jql)
@@ -460,18 +493,24 @@ def ShowList(opencmd: string, jql: string, keep_folds: bool = false): bool
     result.ancestors = loaded.ancestors
     error = loaded.error
     const lines = ListLines(jql, result)
-    var closed: dict<list<string>> = {}  # by window
-    if keep_folds
+    var views: dict<dict<any>> = {}  # by window
+    if !empty(keep)
       InListWindows((w) => {
-        closed[w] = TakeClosedFolds()
+        views[w] = TakeView()
       })
     endif
     Show(opencmd, LIST_BUFFER, lines, {kind: 'list', jql: jql})
     SetFoldOptions()
-    InListWindows((w) => SetClosedFolds(get(closed, w, [])))
+    InListWindows((w) => {
+      if has_key(views, w)
+        add(gone, RestoreView(views[w], keep == 'issue'))
+      else
+        SetClosedFolds([])
+      endif
+    })
   catch /^jira:/
     ErrorMsg(v:exception)
-    return false
+    return []
   endtry
   redraw | echo ''
   if !empty(error)
@@ -480,7 +519,7 @@ def ShowList(opencmd: string, jql: string, keep_folds: bool = false): bool
       .. substitute(error, '^jira: ', '', ''), v:echospace)
     echohl None
   endif
-  return true
+  return gone->filter((_, key) => !empty(key))
 enddef
 
 def ShowIssue(opencmd: string, key: string): bool
@@ -542,15 +581,35 @@ def OpenUnderCursor()
   endif
 enddef
 
-def Refresh()
+# Reloads the list or detail buffer in the current window. Returns the keys of
+# issues that are no longer in the list, see ShowList().
+def Reload(): list<string>
   const state = get(b:, 'jira', {})
-  const pos = getcurpos()
   if get(state, 'kind', '') == 'list'
-    ShowList('edit', state.jql, true)
+    return ShowList('edit', state.jql, 'issue')
   elseif get(state, 'kind', '') == 'issue'
+    const pos = getcurpos()
     ShowIssue('edit', state.key)
+    setpos('.', pos)
   endif
-  setpos('.', pos)
+  return []
+enddef
+
+# Shows what was done to issue key, and which issues are no longer in the list.
+# key is not repeated: Vim cuts out the middle of a long message.
+def Report(key: string, done: string, gone: list<string>)
+  const keys = uniq(sort(copy(gone)))
+  var parts = empty(done) ? [] : [key .. done]
+  if !empty(keys)
+    add(parts, (keys == [key] ? '' : join(keys, ', ') .. ' ') .. 'no longer in the list')
+  endif
+  if !empty(parts)
+    echomsg 'jira: ' .. join(parts, '; ')
+  endif
+enddef
+
+def Refresh()
+  Report('', '', Reload())
 enddef
 
 # Searches again, ordered by the column under the cursor (see SortJql()).
@@ -559,9 +618,8 @@ def Sort()
   if empty(field)
     return
   endif
-  const pos = getcurpos()
-  ShowList('edit', SortJql(b:jira.jql, field), true)
-  setpos('.', pos)
+  # The cursor stays in the column, so that "o" again reverses the order.
+  ShowList('edit', SortJql(b:jira.jql, field), 'line')
 enddef
 
 def Close()
@@ -592,17 +650,20 @@ def ContextKey(arg: string): string
 enddef
 
 # Re-fetches the list and the detail buffer of key in the current tab.
-def RefreshViews(key: string)
+# Returns the keys of issues that are no longer in the list.
+def RefreshViews(key: string): list<string>
   const current = win_getid()
+  var gone: list<string> = []
   for w in gettabinfo(tabpagenr())[0].windows
     const state = getbufvar(winbufnr(w), 'jira', {})
     if get(state, 'kind', '') == 'list'
         || (get(state, 'kind', '') == 'issue' && state.key == key)
       win_gotoid(w)
-      Refresh()
+      extend(gone, Reload())
     endif
   endfor
   win_gotoid(current)
+  return gone
 enddef
 
 def EditorName(kind: string, key: string): string
@@ -786,8 +847,8 @@ def FinishEditor(buf: number, state: dict<any>)
   catch /^Vim/
     ErrorMsg('jira: saved, but the editor cannot be closed: ' .. v:exception)
   endtry
-  RefreshViews(state.key)
-  echomsg 'jira: ' .. state.key .. (state.kind == 'edit' ? ' updated' : ': comment added')
+  const gone = RefreshViews(state.key)
+  Report(state.key, state.kind == 'edit' ? ' updated' : ': comment added', gone)
 enddef
 
 # Whether to ask before sending: with these options Vim also writes buffers
@@ -961,10 +1022,10 @@ export def Transition(arg: string = '')
     const t = transitions[index]
     jira.Api('POST', '/rest/api/3/issue/' .. key .. '/transitions',
       json_encode({transition: {id: t.id}}))
-    RefreshViews(key)
+    const gone = RefreshViews(key)
     redraw
     const target = Name(get(t, 'to', {}))
-    echomsg 'jira: ' .. key .. ' -> ' .. (empty(target) ? Str(get(t, 'name', '')) : target)
+    Report(key, ' -> ' .. (empty(target) ? Str(get(t, 'name', '')) : target), gone)
   catch /^jira:/
     ErrorMsg(v:exception)
   endtry
