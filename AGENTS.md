@@ -52,6 +52,11 @@ being asked.
   (`issue.Conflicts()`). On a conflict nothing is saved and the user's text
   is kept; `:w!` overwrites. Changes to fields that are not being saved do
   not block the save.
+- A changed description is not saved if the original contains anything that
+  `adf.FromLines()` cannot restore (`adf.Lost()`); the error names it and `:w!`
+  saves anyway. That `:w!` still checks for conflicts, unless the user has
+  been told about one. When `FromLines()` learns a new node type, add it to
+  `RESTORED` and `Shape()`.
 - Empty summaries and empty comments are refused.
 
 ## Layout

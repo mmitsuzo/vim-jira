@@ -224,7 +224,7 @@ def g:Test_help_tags()
       'g:jira_default_jql', 'g:jira_max_results', 'jira-edit',
       ':JiraEdit', ':JiraComment', ':JiraTransition', 'jira-edit-conflict',
       'jira-sort', 'jira-hierarchy', 'jira-jump', 'jira-editor',
-      'jira-folding']
+      'jira-folding', 'jira-edit-loss']
     assert_true(index(tags, tag) >= 0, tag)
   endfor
   delete(tmp, 'rf')

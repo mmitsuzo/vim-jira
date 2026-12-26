@@ -156,6 +156,64 @@ export def FromLines(lines: list<string>): any
   return empty(blocks) ? null : {type: 'doc', version: 1, content: blocks}
 enddef
 
+# Node types that FromLines() creates. It creates no marks.
+const RESTORED = ['paragraph', 'heading', 'bulletList', 'orderedList', 'listItem',
+  'codeBlock', 'blockquote', 'rule', 'text', 'hardBreak']
+
+# What to call other nodes and marks; the rest is called by its type.
+const NAMES = {
+  mediaSingle: 'images or attachments', mediaGroup: 'images or attachments',
+  mediaInline: 'images or attachments', media: 'images or attachments',
+  table: 'tables', tableRow: 'tables', tableHeader: 'tables', tableCell: 'tables',
+  taskList: 'task lists', taskItem: 'task lists', panel: 'panels',
+  expand: 'expandable sections', nestedExpand: 'expandable sections',
+  mention: 'mentions', emoji: 'emoji', date: 'dates', status: 'status labels',
+  inlineCard: 'smart links', blockCard: 'smart links', embedCard: 'smart links',
+  strong: 'bold', em: 'italic', code: 'inline code', link: 'links',
+  strike: 'strikethrough', textColor: 'text color',
+}
+
+# Names of what is lost when doc is converted to text and back.
+export def Lost(doc: any): list<string>
+  const blocks = Content(doc)
+  const names = LostNames(blocks)
+  if empty(names) && Shape(blocks) != Shape(ParseBlocks(ToLines(doc)))
+    return ['some of the layout']
+  endif
+  return names
+enddef
+
+def LostNames(nodes: list<any>): list<string>
+  var names: list<string> = []
+  for node in nodes
+    for t in [node.type] + (get(node, 'marks', []) ?? [])->mapnew((_, mark) => mark.type)
+      if index(RESTORED, t) < 0
+        add(names, get(NAMES, t, t))
+      endif
+    endfor
+    extend(names, LostNames(Content(node)))
+  endfor
+  return names->sort()->uniq()
+enddef
+
+# RESTORED nodes in a form to compare, without differences that cannot be seen:
+# ids, empty paragraphs, how text is split, blank lines around it.
+def Shape(nodes: list<any>): list<any>
+  var shape: list<any> = []
+  for node in nodes
+    const attrs = Attrs(node)
+    const text = trim(Inline(Content(node)))
+    if node.type == 'paragraph'
+      extend(shape, empty(text) ? [] : [text])
+    elseif node.type == 'heading' || node.type == 'codeBlock'
+      add(shape, [node.type, get(attrs, 'level', 1), get(attrs, 'language', ''), text])
+    else
+      add(shape, [node.type, get(attrs, 'order', 1), Shape(Content(node))])
+    endif
+  endfor
+  return shape
+enddef
+
 def ParseBlocks(lines: list<string>): list<any>
   var blocks: list<any> = []
   var i = 0

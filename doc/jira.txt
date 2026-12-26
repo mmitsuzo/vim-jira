@@ -310,6 +310,13 @@ plain text. So:
 - If you change the description, its formatting is simplified to the
   list above. Use the Jira web page for richly formatted descriptions.
 
+							*jira-edit-loss*
+If the description in Jira contains anything that would be lost, saving a
+changed description is refused. Your text is kept, and the error says what
+would be lost, e.g. "images or attachments, tables". |:w!| saves anyway. If
+someone else has changed the description as well, you are told about that
+first, see |jira-edit-conflict|.
+
 |:JiraComment| (or "c") opens an empty buffer; |:w| posts it as a new comment
 using the same text format.
 
@@ -425,6 +432,9 @@ g:jira_curl						*g:jira_curl*
 
 "... changed in Jira since you opened this editor" ~
 	Someone else changed the same field; see |jira-edit-conflict|.
+
+"The description in Jira contains ..., which would be lost" ~
+	Your text cannot replace all of it; see |jira-edit-loss|.
 
 "HTTP 403" or "HTTP 400" when saving ~
 	You may lack permission to edit the issue, or the field cannot be

@@ -114,9 +114,10 @@ cursor (again to reverse); Jira does the sorting via the JQL `ORDER BY`.
 
 Only changed fields are saved. If someone else changed the same field in
 Jira while you were editing, the save is refused and your text is kept
-(`:w!` overwrites anyway). Descriptions are edited as plain text, so
-saving a *changed* description simplifies rich formatting (tables, mentions,
-bold, ...); see `:help jira-edit`.
+(`:w!` overwrites anyway). Descriptions are edited as plain text. If saving a
+*changed* description would lose something (images, tables, mentions, bold,
+...), the save is refused too and tells you what; `:w!` saves anyway. See
+`:help jira-edit`.
 
 ## Documentation
 
