@@ -200,6 +200,7 @@ def g:Test_detail_lines()
     '- Created:  2026-11-01 10:20',
     '- Updated:  2026-11-02 08:00',
     '- Labels:   ui, urgent',
+    '- Parent:   -',
     '- URL:      https://x.atlassian.net/browse/ABC-1',
     '',
     '## Description',
@@ -212,6 +213,76 @@ def g:Test_detail_lines()
     '',
     'Looks good',
   ], lines)
+enddef
+
+def g:Test_detail_lines_parent_and_children()
+  const parent = {key: 'A-1', fields: {summary: 'Big'}}
+  const child = {key: 'A-10', fields: {summary: 'Child', issuetype: {name: 'Sub-task'},
+    status: {name: 'Done'}, assignee: {displayName: 'Alice'}}}
+  var lines = issue.DetailLines(Node('A-2', parent), {issues: [Node('A-3'), child], isLast: true})
+  assert_true(index(lines, '- Parent:   A-1 Big') >= 0)
+  const start = index(lines, '## Children (2)')
+  assert_equal([
+    '## Children (2)',
+    '',
+    '- A-3   Task      Open  -      SA-3',
+    '- A-10  Sub-task  Done  Alice  Child',
+    '',
+    '## Description',
+  ], lines[start : start + 5])
+  # No section without children; a note when not all were loaded
+  assert_equal(-1, match(issue.DetailLines(Node('A-2'), {issues: []}), '^## Children'))
+  lines = issue.DetailLines(Node('A-2'), {issues: [child], isLast: false})
+  assert_true(match(lines, '^-- more issues exist') >= 0)
+enddef
+
+def g:Test_detail_jump()
+  if !h.HasShell()
+    return
+  endif
+  const dir = h.SetupFakeCurl()
+  only!
+  enew!
+
+  var story = Node('A-2', {key: 'A-1', fields: {summary: 'Big'}})
+  story.fields.description = Doc(P(T('- A-9 in the text')))
+  h.RespondSequence([story, {isLast: true, issues: [Node('A-3', {key: 'A-2'})]}])
+  JiraIssue A-2
+  assert_equal(2, h.RequestCount(dir))
+  assert_match('issue/A-2?fields=.*,parent,', join(h.LastConfig(dir, 1)))
+  assert_match('parent = A-2 ORDER BY key', join(h.LastConfig(dir, 2)))
+
+  # <CR> elsewhere does nothing, also on a key in the description
+  h.RespondSequence([])
+  for pat in ['^# A-2', '^- Status:', '^## Children', '^- A-9 in the text']
+    assert_true(search(pat, 'w') > 0, pat)
+    execute "normal \<CR>"
+    assert_equal('jira://issue/A-2', bufname())
+  endfor
+  assert_equal(0, h.RequestCount(dir))
+
+  # Jump to the child in the same window, and back with CTRL-O
+  search('^- A-3 ', 'w')
+  h.RespondSequence([Node('A-3', {key: 'A-2'}), {isLast: true, issues: []}])
+  execute "normal \<CR>"
+  assert_equal('jira://issue/A-3', bufname())
+  assert_equal('# A-3: SA-3', getline(1))
+  assert_equal(1, winnr('$'))
+  execute "normal! \<C-O>"
+  assert_equal('jira://issue/A-2', bufname())
+  assert_match('^- A-3 ', getline('.'))
+  assert_equal('markdown', &filetype)
+
+  # Jump to the parent
+  search('^- Parent:', 'w')
+  h.RespondSequence([Node('A-1'), {isLast: true, issues: [story]}])
+  execute "normal \<CR>"
+  assert_equal('jira://issue/A-1', bufname())
+  assert_equal('# A-1: SA-1', getline(1))
+
+  only!
+  enew!
+  h.TeardownFakeCurl(dir)
 enddef
 
 def g:Test_detail_lines_missing_fields()
@@ -332,7 +403,7 @@ def g:Test_issues_and_detail_buffers()
   assert_equal('jira://issue/ABC-1', bufname())
   assert_equal('markdown', &filetype)
   assert_equal('# ABC-1: First issue', getline(1))
-  cfg = h.LastConfig(dir)
+  cfg = h.LastConfig(dir, 1)
   assert_match('url = "https://x.atlassian.net/rest/api/3/issue/ABC-1?fields=summary,',
     join(cfg, "\n"))
 

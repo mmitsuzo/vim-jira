@@ -98,11 +98,12 @@ A direct parent that does not match the search is shown too, with `?` as
 assignee; see `:help jira-hierarchy`. All
 matching issues are loaded page by page (up to `g:jira_max_results`, default
 1000; `0` = no limit). Press `<CR>` on an issue to open its details (fields,
-description, comments) in a split. Press `o` to sort by the column under the
+parent, children, description, comments) in a split. Press `o` to sort by the column under the
 cursor (again to reverse); Jira does the sorting via the JQL `ORDER BY`.
 
 | Key | Command | Action |
 |-----|---------|--------|
+| `<CR>` | `:JiraIssue {key}` | Open the issue under the cursor; in the details, jump to the parent or a child (`CTRL-O` goes back) |
 | `o` | | Sort the list by the column under the cursor |
 | `e` | `:JiraEdit [key]` | Edit summary (line 1) and description (from line 3); `:w` saves |
 | `c` | `:JiraComment [key]` | Write a comment; `:w` posts |

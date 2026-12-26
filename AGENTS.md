@@ -79,6 +79,9 @@ being asked.
   result, without extra requests. Siblings keep Jira's order. A parent
   missing from the result is added from the short form in that field, which
   has no assignee (shown as `?`) and no parent of its own.
+- The detail view needs two requests: the issue, then its children with the
+  JQL `parent = KEY` (the `subtasks` field lacks the stories of an epic).
+  `<CR>` jumps only from lines above `## Description`; below is free text.
 - The code says "issue" (as the REST API and JQL do), not "work item", the
   newer name in the Jira web UI. Do not rename unless the owner asks.
 - Edit and comment buffers use `buftype=acwrite` with a `BufWriteCmd` that

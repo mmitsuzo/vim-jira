@@ -167,17 +167,28 @@ Markdown (filetype "markdown"): >
 	- Type:     Bug
 	- Status:   In Progress
 	...
+	- Parent:   ABC-3 New login
 	- URL:      https://example.atlassian.net/browse/ABC-12
+
+	## Children (1)
+
+	- ABC-15  Sub-task  To Do  Alice  Add tests
 
 	## Description
 	...
 	## Comments (2)
 <
+							*jira-jump*
+Press <CR> on the "Parent:" line or on a line below "Children" to jump to
+that issue in the same window. |CTRL-O| goes back. "Children" is left out if
+the issue has none; at most |g:jira_max_results| are shown.
+
 Both buffers are read-only scratch buffers named "jira://issues" and
 "jira://issue/{key}". They are not listed in |:ls|.
 
 Mappings in both buffers:				*jira-mappings*
-	<CR>	(list only) open the issue under the cursor
+	<CR>	open the issue under the cursor (in the detail buffer: the
+		parent or child issue, see |jira-jump|)
 	o	(list only) sort by the column under the cursor	|jira-sort|
 	e	edit summary and description	|:JiraEdit|
 	c	add a comment			|:JiraComment|
@@ -334,7 +345,8 @@ g:jira_default_jql					*g:jira_default_jql*
 	'assignee = currentUser() AND resolution = Unresolved ORDER BY updated DESC'
 <
 g:jira_max_results					*g:jira_max_results*
-	Maximum number of issues shown by |:JiraIssues|. Jira Cloud returns
+	Maximum number of issues shown by |:JiraIssues|, and of children
+	shown by |:JiraIssue|. Jira Cloud returns
 	at most 100 issues per request, so the plugin requests further pages
 	(following "nextPageToken") until all issues are loaded or this limit
 	is reached. 0 means no limit (large searches may take a while).

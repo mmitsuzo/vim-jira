@@ -10,7 +10,7 @@ const LIST_FIELDS = ['summary', 'status', 'assignee', 'issuetype', 'parent']
 const LIST_COLUMNS = ['KEY', 'TYPE', 'STATUS', 'ASSIGNEE', 'SUMMARY']
 const MORE_NOTE = '-- more issues exist: narrow the JQL or raise g:jira_max_results --'
 const DETAIL_FIELDS = ['summary', 'status', 'issuetype', 'priority', 'assignee',
-  'reporter', 'created', 'updated', 'labels', 'description', 'comment']
+  'reporter', 'created', 'updated', 'labels', 'parent', 'description', 'comment']
 const KEY_PATTERN = '^\a[A-Za-z0-9_]*-\d\+$'
 
 export def DefaultJql(): string
@@ -144,37 +144,44 @@ export def Tree(issues: list<any>): list<dict<any>>
   return rows
 enddef
 
-export def ListLines(jql: string, result: dict<any>): list<string>
-  const rows = Tree(get(result, 'issues', []))->mapnew((_, node) => {
-    const f = get(node.issue, 'fields', {})
-    const assignee = Truncate(Name(get(f, 'assignee', {})), 20)
-    return [
-      repeat('  ', node.depth) .. node.issue.key,
-      Truncate(Name(get(f, 'issuetype', {})), 20),
-      Truncate(Name(get(f, 'status', {})), 20),
-      # The short form of a parent has no assignee field.
-      !empty(assignee) ? assignee : has_key(f, 'assignee') ? '-' : '?',
-      Str(get(f, 'summary', '')),
-    ]
+# Cells of an issue, in the order of LIST_COLUMNS.
+def Row(issue: dict<any>, depth: number = 0): list<string>
+  const f = get(issue, 'fields', {})
+  const assignee = Truncate(Name(get(f, 'assignee', {})), 20)
+  return [
+    repeat('  ', depth) .. issue.key,
+    Truncate(Name(get(f, 'issuetype', {})), 20),
+    Truncate(Name(get(f, 'status', {})), 20),
+    # The short form of a parent has no assignee field.
+    !empty(assignee) ? assignee : has_key(f, 'assignee') ? '-' : '?',
+    Str(get(f, 'summary', '')),
+  ]
+enddef
+
+# Lines with the columns of rows aligned.
+def Table(rows: list<list<string>>): list<string>
+  var widths = [0, 0, 0, 0]
+  for row in rows
+    for i in range(4)
+      widths[i] = max([widths[i], strdisplaywidth(row[i])])
+    endfor
+  endfor
+  return rows->mapnew((_, row) => {
+    const cells = widths->mapnew((i, width) => Pad(row[i], width))
+    return trim(join(cells + [row[4]], '  '), ' ', 2)
   })
+enddef
+
+export def ListLines(jql: string, result: dict<any>): list<string>
+  const rows = Tree(get(result, 'issues', []))
+    ->mapnew((_, node) => Row(node.issue, node.depth))
   if empty(rows)
     return ['JQL: ' .. jql, '', '(no issues)']
       + (get(result, 'isLast', true) ? [] : ['', MORE_NOTE])
   endif
 
   # The column header is line 3 (see ColumnAt()).
-  const table = [LIST_COLUMNS] + rows
-  var widths = [0, 0, 0, 0]
-  for row in table
-    for i in range(4)
-      widths[i] = max([widths[i], strdisplaywidth(row[i])])
-    endfor
-  endfor
-  var lines = ['JQL: ' .. jql, '']
-  for row in table
-    const cells = widths->mapnew((i, width) => Pad(row[i], width))
-    add(lines, trim(join(cells + [row[4]], '  '), ' ', 2))
-  endfor
+  var lines = ['JQL: ' .. jql, ''] + Table([LIST_COLUMNS] + rows)
   if !get(result, 'isLast', true)
     extend(lines, ['', MORE_NOTE])
   endif
@@ -208,7 +215,17 @@ export def SortJql(jql: string, field: string): string
   return (empty(base) ? '' : base .. ' ') .. 'ORDER BY ' .. field .. ' ' .. dir
 enddef
 
-export def DetailLines(issue: dict<any>): list<string>
+# "ABC-1 Summary" of the parent field, or '' if there is no parent.
+def ParentText(parent: any): string
+  if type(parent) != v:t_dict
+    return ''
+  endif
+  return trim(Str(get(parent, 'key', '')) .. ' '
+    .. Str(get(get(parent, 'fields', {}), 'summary', '')))
+enddef
+
+# children: search result (see Search()) with the child issues.
+export def DetailLines(issue: dict<any>, children: dict<any> = {}): list<string>
   const key = Str(get(issue, 'key', ''))
   const f = get(issue, 'fields', {})
   const labels = get(f, 'labels', [])
@@ -223,10 +240,20 @@ export def DetailLines(issue: dict<any>): list<string>
       ['Created', Date(get(f, 'created', ''))],
       ['Updated', Date(get(f, 'updated', ''))],
       ['Labels', type(labels) == v:t_list ? join(labels, ', ') : ''],
+      ['Parent', ParentText(get(f, 'parent', null))],
       ['URL', jira.BrowseUrl(key)],
     ]
     add(lines, '- ' .. Pad(label .. ':', 10) .. (empty(value) ? '-' : value))
   endfor
+
+  const rows = get(children, 'issues', [])->mapnew((_, child) => Row(child))
+  if !empty(rows)
+    extend(lines, ['', '## Children (' .. len(rows) .. ')', ''])
+    extend(lines, Table(rows)->map((_, line) => '- ' .. line))
+    if !get(children, 'isLast', true)
+      extend(lines, ['', MORE_NOTE])
+    endif
+  endif
 
   extend(lines, ['', '## Description', ''])
   const description = adf.ToLines(get(f, 'description', {}))
@@ -267,7 +294,8 @@ def Show(opencmd: string, name: string, lines: list<string>, state: dict<any>)
   const first = !exists('b:jira')
   setlocal buftype=nofile bufhidden=hide noswapfile nobuflisted
   setlocal modifiable
-  silent :%delete _
+  # keepjumps: CTRL-O must go straight back to the previous issue.
+  silent keepjumps :%delete _
   setline(1, lines)
   setlocal nomodifiable nomodified
   b:jira = state
@@ -277,8 +305,8 @@ def Show(opencmd: string, name: string, lines: list<string>, state: dict<any>)
     nnoremap <buffer> <nowait> <silent> e <ScriptCmd>Edit()<CR>
     nnoremap <buffer> <nowait> <silent> c <ScriptCmd>Comment()<CR>
     nnoremap <buffer> <nowait> <silent> s <ScriptCmd>Transition()<CR>
+    nnoremap <buffer> <nowait> <silent> <CR> <ScriptCmd>OpenUnderCursor()<CR>
     if state.kind == 'list'
-      nnoremap <buffer> <nowait> <silent> <CR> <ScriptCmd>OpenUnderCursor()<CR>
       nnoremap <buffer> <nowait> <silent> o <ScriptCmd>Sort()<CR>
       setlocal filetype=jiraissues
     else
@@ -303,7 +331,7 @@ enddef
 def ShowIssue(opencmd: string, key: string): bool
   echo 'jira: loading ' .. key .. '...'
   try
-    const lines = DetailLines(Fetch(key))
+    const lines = DetailLines(Fetch(key), Search('parent = ' .. key .. ' ORDER BY key'))
     Show(opencmd, 'jira://issue/' .. key, lines, {kind: 'issue', key: key})
   catch /^jira:/
     ErrorMsg(v:exception)
@@ -328,7 +356,23 @@ def KeyUnderCursor(): string
   return matchstr(getline('.'), '^\s*\zs\a[A-Za-z0-9_]*-\d\+\ze\s')
 enddef
 
+# Key of the parent or child issue on the cursor line of a detail buffer.
+def RelatedKeyUnderCursor(): string
+  if search('^## Description$', 'bcnW') > 0
+    return ''  # free text from here on
+  endif
+  return matchstr(getline('.'),
+    '^- \%(Parent:\s\+\)\=\zs\a[A-Za-z0-9_]*-\d\+\ze\%(\s\|$\)')
+enddef
+
 def OpenUnderCursor()
+  if b:jira.kind == 'issue'
+    const related = RelatedKeyUnderCursor()
+    if !empty(related)
+      ShowIssue('edit', related)
+    endif
+    return
+  endif
   const key = KeyUnderCursor()
   if empty(key)
     return
