@@ -444,7 +444,8 @@ def SetClosedFolds(closed: list<string>)
   for lnum in range(line('$'), 1, -1)
     if index(closed, KeyOf(getline(lnum))) >= 0
         && FoldLevel(getline(lnum), getline(lnum + 1)) =~ '^>'
-      execute ':' .. lnum .. 'foldclose'
+      # There may be no fold (E490) if the user changed 'foldmethod'.
+      silent! execute ':' .. lnum .. 'foldclose'
     endif
   endfor
 enddef

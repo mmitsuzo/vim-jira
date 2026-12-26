@@ -631,6 +631,28 @@ def g:Test_fold_text_fits_window()
   h.TeardownFakeCurl(dir)
 enddef
 
+def g:Test_reload_with_other_foldmethod()
+  h.RequireShell()
+  const dir = h.SetupFakeCurl()
+  only!
+  enew!
+  h.Respond(TREE)
+  JiraIssues project = A
+  for method in ['manual', 'indent', 'marker', 'syntax']
+    setlocal foldmethod=expr
+    normal! zM
+    execute 'setlocal foldmethod=' .. method
+    # An error would be thrown here and fail the test
+    normal r
+    assert_equal(9, line('$'), method)
+    assert_equal(method, &l:foldmethod)
+  endfor
+  setlocal foldmethod=expr
+  only!
+  enew!
+  h.TeardownFakeCurl(dir)
+enddef
+
 def g:Test_fold_options_do_not_leak()
   h.RequireShell()
   const dir = h.SetupFakeCurl()
