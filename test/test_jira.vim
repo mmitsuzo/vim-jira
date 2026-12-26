@@ -227,6 +227,13 @@ def g:Test_all_functions_compile()
   delete(tmp)
 enddef
 
+def g:Test_help_line_width()
+  # Except examples and tables (indented with a tab) and headings with a tag
+  for line in readfile(globpath(&runtimepath, 'doc/jira.txt', 0, 1)[0])
+    assert_true(line =~ '^\t\|\*\S\+\*$' || strdisplaywidth(line) <= 78, line)
+  endfor
+enddef
+
 def g:Test_help_tags()
   # Every *tag* in the help file must be unique and :helptags must succeed.
   const root = fnamemodify(globpath(&runtimepath, 'doc/jira.txt', 0, 1)[0], ':h')
