@@ -51,7 +51,8 @@ export def SetupFakeCurl(): string
     'cat > "$d/config.$n"',
     'f="$d/body"; [ -f "$d/body.$n" ] && f="$d/body.$n"',
     'cat "$f"',
-    'read -r status < "$d/status"; printf "\n%s" "$status"',
+    's="$d/status"; [ -f "$d/status.$n" ] && s="$d/status.$n"',
+    'read -r status < "$s"; printf "\n%s" "$status"',
   ], script)
   setfperm(script, 'rwxr-xr-x')
   g:jira_curl = script
@@ -77,13 +78,18 @@ enddef
 # response set with Respond().
 export def RespondSequence(bodies: list<any>)
   delete(fake_dir .. '/count')
-  for f in glob(fake_dir .. '/body.*', true, true)
+  for f in glob(fake_dir .. '/{body,status}.*', true, true)
     delete(f)
   endfor
   for i in range(len(bodies))
     writefile([Encode(bodies[i])], fake_dir .. '/body.' .. (i + 1), 'b')
   endfor
   writefile(['200'], fake_dir .. '/status')
+enddef
+
+# Request n gets this status. Call it after RespondSequence().
+export def RespondStatus(n: number, status: number)
+  writefile([string(status)], fake_dir .. '/status.' .. n)
 enddef
 
 # Lines of the curl config sent by the last request (or by request n).

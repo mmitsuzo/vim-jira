@@ -53,6 +53,59 @@ export def Search(jql: string): dict<any>
   return {}
 enddef
 
+# Key of the parent of issue, or ''.
+def ParentKey(issue: dict<any>): string
+  const parent = get(get(issue, 'fields', {}), 'parent', null)
+  return type(parent) == v:t_dict ? Str(get(parent, 'key', '')) : ''
+enddef
+
+# Parent keys of issues that are not in known yet, and adds them to known.
+def NewParents(issues: list<any>, known: dict<bool>): list<string>
+  var keys: list<string> = []
+  for issue in issues
+    const key = ParentKey(issue)
+    if !empty(key) && !has_key(known, key)
+      known[key] = true
+      add(keys, key)
+    endif
+  endfor
+  return keys
+enddef
+
+# Fetches the ancestors of issues that are not in issues, level by level.
+# Returns {ancestors, error}: ancestors by key, and the message if loading
+# stopped because of an error, else ''. Jira leaves out keys that do not
+# exist or that the user may not see.
+export def LoadAncestors(issues: list<any>): dict<any>
+  var ancestors: dict<any> = {}
+  var known: dict<bool> = {}  # never requested (again)
+  for issue in issues
+    known[issue.key] = true
+  endfor
+  try
+    var missing = NewParents(issues, known)
+    while !empty(missing)
+      var found: list<any> = []
+      for start in range(0, len(missing) - 1, PAGE_SIZE)
+        const keys = missing[start : start + PAGE_SIZE - 1]
+        const response = jira.Api('POST', '/rest/api/3/issue/bulkfetch',
+          json_encode({issueIdsOrKeys: keys, fields: LIST_FIELDS}))
+        for issue in get(response, 'issues', [])
+          # A moved issue is returned with its new key.
+          if index(keys, issue.key) >= 0
+            ancestors[issue.key] = issue
+            add(found, issue)
+          endif
+        endfor
+      endfor
+      missing = NewParents(found, known)
+    endwhile
+  catch /^jira:/
+    return {ancestors: ancestors, error: v:exception}
+  endtry
+  return {ancestors: ancestors, error: ''}
+enddef
+
 export def Fetch(key: string): dict<any>
   return jira.Api('GET', '/rest/api/3/issue/' .. key
     .. '?fields=' .. join(DETAIL_FIELDS, ','))
@@ -110,26 +163,29 @@ enddef
 
 # Orders issues as a tree, children below their parent, as a list of
 # {depth, issue}. Siblings keep the order of issues. A parent that is not in
-# issues is added in front of its first child, using the short form (key,
-# summary, status, type) that Jira returns in the parent field.
-export def Tree(issues: list<any>): list<dict<any>>
+# issues is added in front of its first child. It is taken from ancestors (see
+# LoadAncestors()), or else it is the short form (key, summary, status, type)
+# that Jira returns in the parent field.
+export def Tree(issues: list<any>, ancestors: dict<any> = {}): list<dict<any>>
   var known: dict<bool> = {}
   for issue in issues
     known[issue.key] = true
   endfor
 
   var children: dict<list<any>> = {'': []}  # parent key ('' = none) -> issues
-  for issue in issues
-    const parent = get(get(issue, 'fields', {}), 'parent', null)
-    const key = type(parent) == v:t_dict ? Str(get(parent, 'key', '')) : ''
+  def Add(issue: dict<any>)
+    const key = ParentKey(issue)
     if !empty(key) && !has_key(known, key)
       known[key] = true
-      add(children[''], parent)
+      Add(get(ancestors, key, issue.fields.parent))
     endif
     if !has_key(children, key)
       children[key] = []
     endif
     add(children[key], issue)
+  enddef
+  for issue in issues
+    Add(issue)
   endfor
 
   var rows: list<dict<any>> = []
@@ -141,6 +197,10 @@ export def Tree(issues: list<any>): list<dict<any>>
     endfor
   enddef
   Walk('', 0)
+  # Never drop an issue, even if Jira returned parents that form a cycle.
+  for issue in issues
+    Walk(ParentKey(issue), 0)
+  endfor
   return rows
 enddef
 
@@ -172,8 +232,9 @@ def Table(rows: list<list<string>>): list<string>
   })
 enddef
 
+# result: see Search(), with the ancestors of LoadAncestors() if there are any.
 export def ListLines(jql: string, result: dict<any>): list<string>
-  const rows = Tree(get(result, 'issues', []))
+  const rows = Tree(get(result, 'issues', []), get(result, 'ancestors', {}))
     ->mapnew((_, node) => Row(node.issue, node.depth))
   if empty(rows)
     return ['JQL: ' .. jql, '', '(no issues)']
@@ -317,14 +378,24 @@ enddef
 
 def ShowList(opencmd: string, jql: string): bool
   echo 'jira: searching...'
+  var error = ''
   try
-    const lines = ListLines(jql, Search(jql))
-    Show(opencmd, LIST_BUFFER, lines, {kind: 'list', jql: jql})
+    var result = Search(jql)
+    const loaded = LoadAncestors(result.issues)
+    result.ancestors = loaded.ancestors
+    error = loaded.error
+    Show(opencmd, LIST_BUFFER, ListLines(jql, result), {kind: 'list', jql: jql})
   catch /^jira:/
     ErrorMsg(v:exception)
     return false
   endtry
   redraw | echo ''
+  if !empty(error)
+    echohl WarningMsg
+    echomsg Truncate('jira: the hierarchy may be incomplete: '
+      .. substitute(error, '^jira: ', '', ''), v:echospace)
+    echohl None
+  endif
   return true
 enddef
 

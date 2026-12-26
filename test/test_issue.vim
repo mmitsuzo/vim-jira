@@ -141,6 +141,25 @@ def g:Test_tree()
     Node('A-1'), Node('A-2', {key: 'A-1'}), Node('A-1')]))
 enddef
 
+def g:Test_tree_with_ancestors()
+  # The story A-20 between two search results
+  const story = {'A-20': Node('A-20', {key: 'A-1'})}
+  assert_equal(['A-1', '  A-20', '    A-30'],
+    issue.Tree([Node('A-1'), Node('A-30', {key: 'A-20'})], story)
+      ->mapnew((_, n) => repeat('  ', n.depth) .. n.issue.key))
+  # Several levels up; an added ancestor is in front of its first child
+  const levels = {'A-3': Node('A-3', {key: 'A-2'}), 'A-2': Node('A-2', {key: 'A-1'}),
+    'A-1': Node('A-1')}
+  assert_equal(['A-8', 'A-1', '  A-7', '  A-2', '    A-3', '      A-4', '      A-5', 'A-9'],
+    issue.Tree([Node('A-8'), Node('A-7', {key: 'A-1'}), Node('A-4', {key: 'A-3'}),
+      Node('A-9'), Node('A-5', {key: 'A-3'})], levels)
+      ->mapnew((_, n) => repeat('  ', n.depth) .. n.issue.key))
+  # A cycle (impossible in Jira) neither hangs nor hides an issue
+  assert_equal(['A-1', 'A-2'], TreeKeys([
+    Node('A-1', {key: 'A-2'}), Node('A-2', {key: 'A-1'})])->mapnew((_, k) => trim(k))->sort())
+  assert_equal(['A-1'], TreeKeys([Node('A-1', {key: 'A-1'})]))
+enddef
+
 def g:Test_list_lines_hierarchy()
   const epic = {key: 'A-1', fields: {summary: 'Big', issuetype: {name: 'Epic'},
     status: {name: 'Doing'}}}
@@ -338,6 +357,117 @@ def g:Test_search_respects_max_results()
   assert_equal(2, len(issue.Search('x').issues))
   assert_match('maxResults.*100', join(h.LastConfig(dir, 1)))
   unlet g:jira_max_results
+  h.TeardownFakeCurl(dir)
+enddef
+
+# --- ancestors, against the fake curl ---------------------------------------
+
+# Keys requested by request n, which must be a bulkfetch.
+def RequestedKeys(dir: string, n: number): list<string>
+  const config = join(h.LastConfig(dir, n), "\n")
+  assert_match('request = "POST"', config)
+  assert_match('/rest/api/3/issue/bulkfetch"', config)
+  assert_match('fields.*summary.*status.*assignee.*issuetype.*parent', config)
+  const keys = matchstr(config, 'issueIdsOrKeys\\":\[\zs[^]]*')
+  return split(substitute(keys, '[\\"]', '', 'g'), ',')
+enddef
+
+def g:Test_load_ancestors()
+  h.RequireShell()
+  const dir = h.SetupFakeCurl()
+
+  # No parent is missing: no request
+  h.RespondSequence([])
+  var loaded = issue.LoadAncestors([Node('A-1'), Node('A-2', {key: 'A-1'})])
+  assert_equal({ancestors: {}, error: ''}, loaded)
+  assert_equal(0, h.RequestCount(dir))
+
+  # Several levels; a shared parent is requested once; any order of the
+  # response; A-6 is missing in it; X-1 was not requested (a moved issue)
+  h.RespondSequence([
+    {issues: [Node('A-5', {key: 'A-1'}), Node('X-1', {key: 'X-2'}),
+      Node('A-4', {key: 'A-3'})], issueErrors: []},
+    {issues: [Node('A-3', {key: 'A-2'})]},
+    {issues: [Node('A-2', {key: 'A-1'})]}])
+  loaded = issue.LoadAncestors([Node('A-7', {key: 'A-4'}), Node('A-8', {key: 'A-5'}),
+    Node('A-9', {key: 'A-4'}), Node('A-10', {key: 'A-6'}), Node('A-1')])
+  assert_equal('', loaded.error)
+  assert_equal(['A-2', 'A-3', 'A-4', 'A-5'], keys(loaded.ancestors)->sort())
+  assert_equal(3, h.RequestCount(dir))
+  assert_equal(['A-4', 'A-5', 'A-6'], RequestedKeys(dir, 1))
+  assert_equal(['A-3'], RequestedKeys(dir, 2))
+  assert_equal(['A-2'], RequestedKeys(dir, 3))
+
+  # A cycle of parents ends
+  h.RespondSequence([{issues: [Node('A-2', {key: 'A-3'})]},
+    {issues: [Node('A-3', {key: 'A-2'})]}])
+  issue.LoadAncestors([Node('A-1', {key: 'A-2'})])
+  assert_equal(2, h.RequestCount(dir))
+  h.TeardownFakeCurl(dir)
+enddef
+
+def g:Test_load_ancestors_in_batches()
+  h.RequireShell()
+  const dir = h.SetupFakeCurl()
+  h.Respond({issues: []})
+  issue.LoadAncestors(range(1, 101)->mapnew((_, i) =>
+    Node('A-' .. i, {key: 'B-' .. i})))
+  assert_equal(2, h.RequestCount(dir))
+  assert_equal(range(1, 100)->mapnew((_, i) => 'B-' .. i), RequestedKeys(dir, 1))
+  assert_equal(['B-101'], RequestedKeys(dir, 2))
+  h.TeardownFakeCurl(dir)
+enddef
+
+def g:Test_list_with_ancestors()
+  h.RequireShell()
+  const dir = h.SetupFakeCurl()
+  only!
+  enew!
+  const found = {isLast: true, issues: [Node('A-1'),
+    Node('A-30', {key: 'A-20', fields: {summary: 'Short'}})]}
+
+  # Epic and sub-task match, the story between them does not
+  h.RespondSequence([found, {issues: [Node('A-20', {key: 'A-1'})]}])
+  var output = execute('JiraIssues project = A')
+  assert_equal([
+    'A-1         Task  Open  -         SA-1',
+    '  A-20      Task  Open  -         SA-20',
+    '    A-30    Task  Open  -         SA-30',
+  ]->mapnew((_, l) => split(l)), getline(4, '$')->mapnew((_, l) => split(l)))
+  assert_equal(['A-1', '  A-20', '    A-30'],
+    getline(4, '$')->mapnew((_, l) => matchstr(l, '^ *\S\+')))
+  assert_equal(2, h.RequestCount(dir))
+  assert_notmatch('incomplete', output)
+
+  # Not in the response: short form, no warning
+  h.RespondSequence([found, {issues: []}])
+  output = execute('JiraIssues project = A')
+  assert_match('^A-20 .* ? .*Short$', getline(5))
+  assert_match('^  A-30 ', getline(6))
+  assert_notmatch('incomplete', output)
+
+  # An error: the list opens with what was loaded, and a one-line warning
+  h.RespondSequence([found, {issues: [Node('A-20', {key: 'A-10',
+    fields: {summary: 'Epic'}})]}, {errorMessages: [repeat('Too long ', 50)]}])
+  h.RespondStatus(3, 500)
+  output = execute('JiraIssues project = A')
+  assert_equal(['A-1', 'A-10', '  A-20', '    A-30'],
+    getline(4, '$')->mapnew((_, l) => matchstr(l, '^ *\S\+')))
+  assert_match('^A-10 .* ? .*Epic$', getline(5))
+  const warning = split(output, "\n")->filter((_, l) => l =~ 'incomplete')
+  assert_equal(1, len(warning))
+  assert_match('^jira: the hierarchy may be incomplete: HTTP 500', warning[0])
+  assert_true(strdisplaywidth(warning[0]) <= v:echospace)
+
+  # Ancestors do not count towards the limit and do not cause the note
+  g:jira_max_results = 2
+  h.RespondSequence([found, {issues: [Node('A-20', {key: 'A-1'})]}])
+  JiraIssues project = A
+  assert_equal(3, len(getline(4, '$')))
+  unlet g:jira_max_results
+
+  only!
+  enew!
   h.TeardownFakeCurl(dir)
 enddef
 

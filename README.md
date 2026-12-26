@@ -88,14 +88,14 @@ issues indented below their parent (epic, story, sub-task, ...):
 
 ```
 KEY         TYPE      STATUS       ASSIGNEE  SUMMARY
-ABC-3       Epic      In Progress  ?         New login
+ABC-3       Epic      In Progress  Bob       New login
   ABC-12    Story     In Progress  Alice     Fix the login page
     ABC-15  Sub-task  To Do        Alice     Add tests
 ABC-7       Task      To Do        -         Write release notes
 ```
 
-A direct parent that does not match the search is shown too, with `?` as
-assignee; see `:help jira-hierarchy`. All
+All levels above an issue are shown, even if they do not match the search; see
+`:help jira-hierarchy`. All
 matching issues are loaded page by page (up to `g:jira_max_results`, default
 1000; `0` = no limit). Press `<CR>` on an issue to open its details (fields,
 parent, children, description, comments) in a split. Press `o` to sort by the column under the
