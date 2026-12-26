@@ -99,9 +99,7 @@ enddef
 # --- login against a fake curl (Unix-like shells, incl. Git-Bash) ---------
 
 def g:Test_login_with_fake_curl()
-  if !h.HasShell()
-    return
-  endif
+  h.RequireShell()
   const dir = h.SetupFakeCurl()
 
   # Success
