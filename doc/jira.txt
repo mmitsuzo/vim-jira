@@ -303,7 +303,8 @@ Document Format). They are shown as Markdown-like text, and the following
 is converted back when you save: paragraphs (single line breaks are kept),
 "#" headings, "-" / "1." lists (nested by indentation), ``` code blocks,
 "> " quotes and "---" rules. Anything else, e.g. **bold**, links, tables,
-mentions or attachments, is saved as plain text. So:
+mentions, task lists ("- [x] done", "- [ ] to do") or attachments, is saved as
+plain text. So:
 
 - Editing only the summary never touches the description.
 - If you change the description, its formatting is simplified to the

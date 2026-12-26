@@ -97,6 +97,23 @@ def g:Test_adf_blocks()
   ], adf.ToLines(doc))
 enddef
 
+def g:Test_adf_task_list()
+  def Item(state: string, ...inline: list<any>): dict<any>
+    return {type: 'taskItem', attrs: {localId: '1', state: state}, content: inline}
+  enddef
+  assert_equal([
+    '- [x] Write tests',
+    '- [ ] one',
+    '  two',
+    '  - [ ] nested',
+    '- [ ] ',
+  ], adf.ToLines(Doc({type: 'taskList', content: [
+    Item('DONE', T('Write '), T('tests', [{type: 'strong'}])),
+    Item('TODO', T('one'), {type: 'hardBreak'}, T('two')),
+    {type: 'taskList', content: [Item('TODO', T('nested'))]},
+    Item('TODO')]})))
+enddef
+
 # --- formatting ---------------------------------------------------------------
 
 def g:Test_normalize_key()

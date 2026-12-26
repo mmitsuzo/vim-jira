@@ -50,6 +50,8 @@ def Block(node: dict<any>): list<string>
     return List(content, false, 1)
   elseif t == 'orderedList'
     return List(content, true, get(attrs, 'order', 1))
+  elseif t == 'taskList'
+    return TaskList(content)
   elseif t == 'codeBlock'
     return ['```' .. get(attrs, 'language', '')]
       + split(Inline(content), "\n", true) + ['```']
@@ -85,6 +87,21 @@ def List(items: list<any>, ordered: bool, start: number): list<string>
       add(lines, empty(l) ? '' : indent .. l)
     endfor
     n += 1
+  endfor
+  return lines
+enddef
+
+# The items contain inline nodes; a nested list is an item of its own.
+def TaskList(items: list<any>): list<string>
+  var lines: list<string> = []
+  for item in items
+    if get(item, 'type', '') == 'taskList'
+      extend(lines, TaskList(Content(item))->map((_, l) => '  ' .. l))
+    else
+      const box = get(Attrs(item), 'state', '') == 'DONE' ? '- [x] ' : '- [ ] '
+      const text = split(Inline(Content(item)), "\n", true)
+      extend(lines, [box .. text[0]] + text[1 :]->mapnew((_, l) => '  ' .. l))
+    endif
   endfor
   return lines
 enddef
