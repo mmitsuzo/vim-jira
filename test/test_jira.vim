@@ -96,6 +96,25 @@ def g:Test_parse_output()
   assert_equal(0, jira.ParseOutput('garbage').status)
 enddef
 
+def g:Test_may_be_sent()
+  # The messages are those of curl 8.23
+  for [exit, message, expected] in [
+      [28, 'Operation timed out after 30001 milliseconds with 0 bytes received', true],
+      [52, 'Empty reply from server', true],
+      [56, 'Recv failure: Connection was reset', true],
+      [28, 'Connection timed out after 30001 milliseconds', false],
+      [28, 'Resolving timed out after 30001 milliseconds', false],
+      [28, 'Failed to connect to x port 443 after 21000 ms: Timeout was reached', false],
+      [6, 'Could not resolve host: x', false],
+      [7, 'Failed to connect to x:443 after 0 ms: Could not connect to server', false],
+      [60, 'SSL certificate problem', false]]
+    assert_equal(expected, jira.MayBeSent(
+      printf('jira: curl failed (exit %d): curl: (%d) %s', exit, exit, message)), message)
+  endfor
+  assert_false(jira.MayBeSent('jira: curl failed (exit 127): sh: curl: command not found'))
+  assert_false(jira.MayBeSent('jira: HTTP 400: Bad'))
+enddef
+
 # --- login against a fake curl (Unix-like shells, incl. Git-Bash) ---------
 
 def g:Test_login_with_fake_curl()

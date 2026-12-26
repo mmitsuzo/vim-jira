@@ -57,6 +57,9 @@ being asked.
   saves anyway. That `:w!` still checks for conflicts, unless the user has
   been told about one. When `FromLines()` learns a new node type, add it to
   `RESTORED` and `Shape()`.
+- If curl fails when a comment may already have reached Jira
+  (`jira.MayBeSent()`), the error says so, because saving again could post it
+  twice.
 - Empty summaries and empty comments are refused.
 
 ## Layout
@@ -183,7 +186,7 @@ before all jobs pass.
   shell-script fake curl as `g:jira_curl` with dummy credentials.
   `h.Respond(body, status)` sets the response for all requests;
   `h.RespondSequence([...])` sets the responses of the next requests in
-  order, `h.RespondStatus(n, status)` the status of request n; `h.LastConfig(dir, n)` returns the curl config of request n
+  order, `h.RespondStatus(n, status)` the status of request n, `h.RespondExit(code, message)` makes curl fail; `h.LastConfig(dir, n)` returns the curl config of request n
   (method, URL, body); `h.RequestCount(dir)` counts requests. Start such
   tests with `h.RequireShell()`, which skips them on native Windows Vim, and
   finish with `h.TeardownFakeCurl(dir)`.

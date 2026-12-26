@@ -388,6 +388,46 @@ def g:Test_add_comment()
   h.TeardownFakeCurl(dir)
 enddef
 
+def g:Test_comment_may_have_been_posted()
+  h.RequireShell()
+  const dir = h.SetupFakeCurl()
+  only!
+  enew!
+  const timeout = 'curl: (28) Operation timed out after 30001 milliseconds with 0 bytes received'
+  JiraComment ABC-1
+  setline(1, 'My text')
+  for [code, message, expected] in [[28, timeout, true],
+      [6, 'curl: (6) Could not resolve host: x', false]]
+    h.RespondExit(code, message)
+    const output = execute('write')
+    h.RunTimers()
+    assert_match('\V' .. message, output)
+    assert_equal(expected, output =~ 'may have been posted.*check ABC-1.*before saving again', message)
+    assert_equal('jira://comment/ABC-1', bufname())
+    assert_equal('My text', getline(1))
+    assert_true(&modified)
+  endfor
+
+  # The user can still save again
+  h.Respond({id: '1'})
+  silent write
+  h.RunTimers()
+  assert_equal(1, h.RequestCount(dir))
+  assert_equal('', bufname())
+
+  # Saving an edit twice does no harm
+  h.Respond(MakeIssue('Title'))
+  JiraEdit ABC-1
+  setline(1, 'New')
+  h.RespondExit(28, timeout)
+  assert_notmatch('posted', execute('write!'))
+  assert_true(&modified)
+  bwipe!
+  only!
+  enew!
+  h.TeardownFakeCurl(dir)
+enddef
+
 def g:Test_transition()
   h.RequireShell()
   const dir = h.SetupFakeCurl()

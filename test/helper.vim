@@ -49,6 +49,7 @@ export def SetupFakeCurl(): string
     'n=0; [ -f "$d/count" ] && read -r n < "$d/count"',
     'n=$((n + 1)); echo $n > "$d/count"',
     'cat > "$d/config.$n"',
+    'if [ -f "$d/exit" ]; then cat "$d/body"; read -r e < "$d/exit"; exit "$e"; fi',
     'f="$d/body"; [ -f "$d/body.$n" ] && f="$d/body.$n"',
     'cat "$f"',
     's="$d/status"; [ -f "$d/status.$n" ] && s="$d/status.$n"',
@@ -78,6 +79,7 @@ enddef
 # response set with Respond().
 export def RespondSequence(bodies: list<any>)
   delete(fake_dir .. '/count')
+  delete(fake_dir .. '/exit')
   for f in glob(fake_dir .. '/{body,status}.*', true, true)
     delete(f)
   endfor
@@ -90,6 +92,12 @@ enddef
 # Request n gets this status. Call it after RespondSequence().
 export def RespondStatus(n: number, status: number)
   writefile([string(status)], fake_dir .. '/status.' .. n)
+enddef
+
+# curl fails with this exit code and message for every following request.
+export def RespondExit(code: number, message: string)
+  Respond(message)
+  writefile([string(code)], fake_dir .. '/exit')
 enddef
 
 # Lines of the curl config sent by the last request (or by request n).

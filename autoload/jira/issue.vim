@@ -925,8 +925,15 @@ def SaveEditor()
         throw 'jira: empty comment, not posted'
       endif
       ConfirmSending(state.key, force)
-      jira.Api('POST', '/rest/api/3/issue/' .. state.key .. '/comment',
-        json_encode({body: body}))
+      try
+        jira.Api('POST', '/rest/api/3/issue/' .. state.key .. '/comment',
+          json_encode({body: body}))
+      catch /^jira: curl failed/
+        throw !jira.MayBeSent(v:exception) ? v:exception
+          : 'jira: the comment may have been posted: check ' .. state.key
+            .. ' in Jira before saving again, or it is posted twice. Your text is kept. '
+            .. substitute(v:exception, '^jira: ', '', '')
+      endtry
     endif
   catch /^jira:/
     ErrorMsg(v:exception)

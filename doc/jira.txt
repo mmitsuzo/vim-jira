@@ -440,6 +440,12 @@ g:jira_curl						*g:jira_curl*
 "The description in Jira contains ..., which would be lost" ~
 	Your text cannot replace all of it; see |jira-edit-loss|.
 
+"the comment may have been posted" ~
+	The connection failed after the comment was sent, e.g. because of a
+	timeout (see |g:jira_timeout|), so it is not known whether Jira has
+	saved it. Look at the issue first (|:JiraIssue|). If the comment is
+	there, close the editor with |:q!|; if not, save again with |:w|.
+
 "HTTP 403" or "HTTP 400" when saving ~
 	You may lack permission to edit the issue, or the field cannot be
 	changed on its screen. The rest of the message is Jira's reason.
