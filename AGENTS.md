@@ -18,7 +18,8 @@ being asked.
 - **Jira Cloud only** (`https://<site>.atlassian.net`, REST API v3). No Jira
   Server / Data Center support.
 - **Vim 9.0+ in Vim9 script.** Older Vim and Neovim must skip the plugin
-  silently (guard at the top of `plugin/jira.vim`). Tested on Vim 9.2.
+  silently (guard at the top of `plugin/jira.vim`). Tested in CI on Vim
+  9.0.0000, the latest Vim and the Vim of Git for Windows (see Testing).
 - **Git-Bash on Windows must work** (the MSYS2 Vim bundled with Git for
   Windows). Native Windows Vim, Linux and macOS should work too.
 - **Minimal external dependencies:** curl is the only one. No Python, Lua,
@@ -64,6 +65,7 @@ being asked.
 | `test/run.vim` | Test runner |
 | `test/helper.vim` | Shared test helpers (fake curl, `AssertThrows()`, ...) |
 | `test/test_*.vim` | Tests |
+| `.github/workflows/test.yml` | CI |
 
 ### Design notes
 
@@ -116,6 +118,10 @@ being asked.
 - Vim9 script (`vim9script`) everywhere except the legacy guard at the top
   of `plugin/jira.vim`. 2-space indent, LF line endings (`.editorconfig`,
   `.gitattributes`).
+- Vim 9.0.0000 needs some care inside `def` functions. No `throw` at the end
+  of a function with a return type (E1027), no comment on the same line after
+  a bare `return` (E1096), and no `if !has(...) && !has(...)`, which it
+  evaluates wrongly. Later versions accept all of these, so only CI finds them.
 - `plugin/` only defines commands; logic lives in `autoload/` and is
   loaded with `import autoload`.
 - Errors are thrown as strings starting with `jira:`, e.g.
@@ -136,8 +142,15 @@ Run from the repository root (works in Git-Bash, PowerShell and Unix shells):
 vim -Nu NONE -i NONE -es -S test/run.vim
 ```
 
-Prints `PASS`/`FAIL` per test and exits 0 only if all pass. Always run it
-after a change and report the result.
+Prints `PASS`, `FAIL` or `SKIP` per test and a line with the totals. Exits
+with status 1 if a test fails or if there are no tests; skipped tests do not
+fail. Always run it after a change and report the result.
+
+GitHub Actions (`.github/workflows/test.yml`) runs the tests for pull requests
+and pushes to `main` with Vim 9.0.0000 and the latest Vim on Linux, and with
+the Vim bundled with Git for Windows in Git-Bash. There a skipped test fails
+the job too. Vim 9.0 behaves differently from later versions, so do not merge
+before all jobs pass.
 
 - Tests are `def g:Test_*()` functions in `test/test_*.vim`, using Vim's
   `assert_*()` functions. `test/run.vim` sources every `test_*.vim` file.
@@ -147,9 +160,9 @@ after a change and report the result.
   `h.Respond(body, status)` sets the response for all requests;
   `h.RespondSequence([...])` sets the responses of the next requests in
   order; `h.LastConfig(dir, n)` returns the curl config of request n
-  (method, URL, body); `h.RequestCount(dir)` counts requests. Guard such
-  tests with `if !h.HasShell() | return | endif`, and finish with
-  `h.TeardownFakeCurl(dir)`.
+  (method, URL, body); `h.RequestCount(dir)` counts requests. Start such
+  tests with `h.RequireShell()`, which skips them on native Windows Vim, and
+  finish with `h.TeardownFakeCurl(dir)`.
 - Use `h.AssertThrows()` instead of `assert_fails()`: in `-es` mode
   `assert_fails()` makes Vim exit with status 1 even when it passes.
 - In `-es` mode messages are not kept in `:messages`, and `inputlist()` /

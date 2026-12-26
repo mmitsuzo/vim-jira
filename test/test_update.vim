@@ -89,9 +89,7 @@ enddef
 # --- against the fake curl ----------------------------------------------------
 
 def g:Test_edit_issue()
-  if !h.HasShell()
-    return
-  endif
+  h.RequireShell()
   const dir = h.SetupFakeCurl()
   only!
   enew!
@@ -179,9 +177,7 @@ def g:Test_conflicts()
 enddef
 
 def g:Test_edit_conflict()
-  if !h.HasShell()
-    return
-  endif
+  h.RequireShell()
   const dir = h.SetupFakeCurl()
   only!
   enew!
@@ -236,9 +232,7 @@ def g:Test_edit_conflict()
 enddef
 
 def g:Test_add_comment()
-  if !h.HasShell()
-    return
-  endif
+  h.RequireShell()
   const dir = h.SetupFakeCurl()
   only!
   enew!
@@ -276,9 +270,7 @@ def g:Test_add_comment()
 enddef
 
 def g:Test_transition()
-  if !h.HasShell()
-    return
-  endif
+  h.RequireShell()
   const dir = h.SetupFakeCurl()
   only!
   enew!
@@ -344,9 +336,7 @@ def TeardownEditorTest(dir: string)
 enddef
 
 def g:Test_reopen_editor_keeps_text()
-  if !h.HasShell()
-    return
-  endif
+  h.RequireShell()
   const dir = SetupEditorTest()
   for cmd in ['JiraEdit', 'JiraComment']
     execute cmd 'ABC-1'
@@ -377,9 +367,7 @@ enddef
 
 # bufwinid() and bufnr() also match a part of a buffer name.
 def g:Test_reopen_editor_exact_key()
-  if !h.HasShell()
-    return
-  endif
+  h.RequireShell()
   const dir = SetupEditorTest()
   JiraComment ABC-12
   JiraComment ABC-1
@@ -389,9 +377,7 @@ def g:Test_reopen_editor_exact_key()
 enddef
 
 def g:Test_save_closes_only_the_editor()
-  if !h.HasShell()
-    return
-  endif
+  h.RequireShell()
   const dir = SetupEditorTest()
   for editor in ['JiraEdit', 'JiraComment']
     for cmd in ['write', 'wq', 'legacy xit', 'normal! ZZ']
@@ -442,9 +428,7 @@ def g:Test_save_closes_only_the_editor()
 enddef
 
 def g:Test_failed_save_keeps_editor()
-  if !h.HasShell()
-    return
-  endif
+  h.RequireShell()
   const dir = SetupEditorTest()
   for editor in ['JiraEdit', 'JiraComment']
     for cmd in ['write', 'wq', 'legacy xit', 'normal! ZZ']
@@ -474,9 +458,7 @@ def g:Test_failed_save_keeps_editor()
 enddef
 
 def g:Test_write_editor_to_other_file()
-  if !h.HasShell()
-    return
-  endif
+  h.RequireShell()
   const dir = SetupEditorTest()
   const file = tempname() .. ' x.txt'
   for editor in ['JiraEdit', 'JiraComment']
@@ -542,9 +524,7 @@ def g:Test_write_editor_to_other_file()
 enddef
 
 def g:Test_unedited_fields_are_not_sent()
-  if !h.HasShell()
-    return
-  endif
+  h.RequireShell()
   const dir = SetupEditorTest()
   const text = {type: 'text', text: 'Text', marks: [{type: 'strong'}]}
   const br = {type: 'hardBreak'}
@@ -586,9 +566,7 @@ def g:Test_unedited_fields_are_not_sent()
 enddef
 
 def g:Test_saveas_makes_a_normal_file()
-  if !h.HasShell()
-    return
-  endif
+  h.RequireShell()
   const dir = SetupEditorTest()
   const file = tempname()
   JiraEdit ABC-1
@@ -625,9 +603,7 @@ def EditorBuffers(): list<string>
 enddef
 
 def g:Test_hidden_editor_comes_back()
-  if !h.HasShell()
-    return
-  endif
+  h.RequireShell()
   const dir = SetupEditorTest()
   for cmd in ['JiraEdit', 'JiraComment']
     for close in ['hide', 'set hidden | quit | set nohidden']
@@ -672,9 +648,7 @@ def g:Test_hidden_editor_comes_back()
 enddef
 
 def g:Test_save_all_when_only_editors_are_open()
-  if !h.HasShell()
-    return
-  endif
+  h.RequireShell()
   const dir = SetupEditorTest()
   tabonly
   JiraComment ABC-1
@@ -693,9 +667,7 @@ def g:Test_save_all_when_only_editors_are_open()
 enddef
 
 def g:Test_save_without_room_to_split()
-  if !h.HasShell()
-    return
-  endif
+  h.RequireShell()
   const dir = SetupEditorTest()
   for cmd in ['write', 'wq']
     JiraComment ABC-1
@@ -718,9 +690,7 @@ def g:Test_save_without_room_to_split()
 enddef
 
 def g:Test_editor_that_cannot_be_closed()
-  if !h.HasShell()
-    return
-  endif
+  h.RequireShell()
   const dir = SetupEditorTest()
   # No window can be opened to replace the last one
   for cmd in ['autocmd WinNew * throw "no new window"',
@@ -769,9 +739,7 @@ def g:Test_editor_that_cannot_be_closed()
 enddef
 
 def g:Test_unchanged_editor_in_last_window()
-  if !h.HasShell()
-    return
-  endif
+  h.RequireShell()
   const dir = SetupEditorTest()
   # :wq closes only the editor
   JiraEdit ABC-1
@@ -806,9 +774,7 @@ enddef
 
 # In -es mode confirm() returns its default, "No".
 def g:Test_autowrite_declined()
-  if !h.HasShell()
-    return
-  endif
+  h.RequireShell()
   const dir = SetupEditorTest()
   for editor in ['JiraEdit', 'JiraComment']
     execute editor 'ABC-1'

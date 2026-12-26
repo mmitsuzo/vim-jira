@@ -99,9 +99,7 @@ enddef
 # --- login against a fake curl (Unix-like shells, incl. Git-Bash) ---------
 
 def g:Test_login_with_fake_curl()
-  if !h.HasShell()
-    return
-  endif
+  h.RequireShell()
   const dir = h.SetupFakeCurl()
 
   # Success
@@ -164,6 +162,24 @@ enddef
 def g:Test_check_runs()
   # Must not throw; output goes to messages.
   silent JiraCheck
+enddef
+
+# A function is compiled when it is first called, so an error in one that no
+# test calls would go unnoticed.
+def g:Test_all_functions_compile()
+  const files = globpath(&runtimepath, 'autoload/jira.vim', 0, 1)
+    + globpath(&runtimepath, 'autoload/jira/*.vim', 0, 1)
+  assert_equal(3, len(files))
+  const tmp = tempname() .. '.vim'
+  for file in files
+    writefile(readfile(file) + ['defcompile'], tmp)
+    try
+      execute 'source' fnameescape(tmp)
+    catch
+      assert_report(file .. ': ' .. v:exception .. ' @ ' .. v:throwpoint)
+    endtry
+  endfor
+  delete(tmp)
 enddef
 
 def g:Test_help_tags()

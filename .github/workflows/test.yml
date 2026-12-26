@@ -1,0 +1,61 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux, Vim 9.0.0000
+            os: ubuntu-latest
+            vim: v9.0.0000
+          - name: Linux, latest Vim
+            os: ubuntu-latest
+            vim: master
+          # Uses the Vim bundled with Git for Windows.
+          - name: Windows, Git-Bash
+            os: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Build Vim
+        if: runner.os == 'Linux'
+        env:
+          VIM_REF: ${{ matrix.vim }}
+          CFLAGS: -O2 -std=gnu17  # Vim 9.0 does not compile as C23
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libncurses-dev
+          git clone --depth 1 --branch "$VIM_REF" https://github.com/vim/vim "$RUNNER_TEMP/vim-src"
+          cd "$RUNNER_TEMP/vim-src"
+          ./configure --prefix="$RUNNER_TEMP/vim" --with-features=huge --enable-gui=no --without-x
+          make -j"$(nproc)"
+          make install
+          echo "$RUNNER_TEMP/vim/bin" >> "$GITHUB_PATH"
+
+      - name: Show Vim version
+        run: command -v vim && vim --version
+
+      - name: Run tests
+        env:
+          LC_ALL: C  # the tests must not depend on the locale
+        run: |
+          vim -Nu NONE -i NONE -es -S test/run.vim < /dev/null | tee "$RUNNER_TEMP/result.txt"
+          # Also fails if Vim quit early, or if no test was run or one was skipped.
+          grep -Eq '^[1-9][0-9]* passed, 0 failed, 0 skipped' "$RUNNER_TEMP/result.txt"

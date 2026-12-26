@@ -237,9 +237,7 @@ def g:Test_detail_lines_parent_and_children()
 enddef
 
 def g:Test_detail_jump()
-  if !h.HasShell()
-    return
-  endif
+  h.RequireShell()
   const dir = h.SetupFakeCurl()
   only!
   enew!
@@ -307,9 +305,7 @@ def Page(keys: list<string>, token: string = ''): dict<any>
 enddef
 
 def g:Test_search_follows_next_page_token()
-  if !h.HasShell()
-    return
-  endif
+  h.RequireShell()
   const dir = h.SetupFakeCurl()
   unlet! g:jira_max_results
   h.RespondSequence([Page(['A-1', 'A-2'], 'tok1'), Page(['A-3'], 'tok2'), Page(['A-4'])])
@@ -325,9 +321,7 @@ def g:Test_search_follows_next_page_token()
 enddef
 
 def g:Test_search_respects_max_results()
-  if !h.HasShell()
-    return
-  endif
+  h.RequireShell()
   const dir = h.SetupFakeCurl()
   g:jira_max_results = 3
   h.RespondSequence([Page(['A-1', 'A-2'], 'tok1'), Page(['A-3', 'A-4'], 'tok2')])
@@ -350,9 +344,7 @@ enddef
 # --- buffers, against the fake curl ----------------------------------------
 
 def g:Test_issues_and_detail_buffers()
-  if !h.HasShell()
-    return
-  endif
+  h.RequireShell()
   const dir = h.SetupFakeCurl()
   only!
   enew!
